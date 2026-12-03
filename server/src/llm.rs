@@ -89,11 +89,65 @@ impl LlmRouter {
     }
 }
 
-/// Chat message in OpenAI `/v1/chat/completions` format.
+/// OpenAI function tool call returned by `/v1/chat/completions`.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct ToolCall {
+    pub id: String,
+    #[serde(rename = "type", default = "default_tool_call_type")]
+    pub call_type: String,
+    pub function: ToolCallFunction,
+}
+
+fn default_tool_call_type() -> String {
+    "function".to_owned()
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct ToolCallFunction {
+    pub name: String,
+    /// JSON-encoded arguments string per OpenAI tool-calling spec.
+    pub arguments: String,
+}
+
+/// Chat message in OpenAI `/v1/chat/completions` format (supports tool calls and tool outputs).
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct ChatMessage {
     pub role: String,
+    #[serde(default)]
     pub content: String,
+    #[serde(skip_serializing_if = "Option::is_none", default)]
+    pub tool_call_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none", default)]
+    pub tool_calls: Option<Vec<ToolCall>>,
+}
+
+impl ChatMessage {
+    pub fn system(content: impl Into<String>) -> Self {
+        Self {
+            role: "system".to_owned(),
+            content: content.into(),
+            tool_call_id: None,
+            tool_calls: None,
+        }
+    }
+
+    pub fn user(content: impl Into<String>) -> Self {
+        Self {
+            role: "user".to_owned(),
+            content: content.into(),
+            tool_call_id: None,
+            tool_calls: None,
+        }
+    }
+
+    pub fn tool(tool_call_id: impl Into<String>, content: impl Into<String>) -> Self {
+        Self {
+            role: "tool".to_owned(),
+            content: content.into(),
+            tool_call_id: Some(tool_call_id.into()),
+            tool_calls: None,
+        }
+    }
 }
 
 #[derive(Debug, Serialize)]
@@ -102,6 +156,8 @@ struct ChatCompletionRequest<'a> {
     messages: &'a [ChatMessage],
     temperature: f32,
     stream: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    tools: Option<&'a [serde_json::Value]>,
 }
 
 /// Non-streaming chat completion response.
@@ -195,12 +251,25 @@ impl OpenAiCompatClient {
         messages: &[ChatMessage],
         temperature: f32,
     ) -> Result<ChatCompletionResponse, LlmError> {
+        self.chat_completions_with_tools(profile, messages, temperature, None)
+            .await
+    }
+
+    /// Perform a non-streaming `/chat/completions` call with optional OpenAI tool definitions.
+    pub async fn chat_completions_with_tools(
+        &self,
+        profile: &LlmProfile,
+        messages: &[ChatMessage],
+        temperature: f32,
+        tools: Option<&[serde_json::Value]>,
+    ) -> Result<ChatCompletionResponse, LlmError> {
         let url = Self::endpoint_url(profile, "/chat/completions");
         let body = ChatCompletionRequest {
             model: &profile.model,
             messages,
             temperature,
             stream: false,
+            tools: tools.filter(|t| !t.is_empty()),
         };
 
         let req = self
@@ -236,6 +305,7 @@ impl OpenAiCompatClient {
             messages,
             temperature,
             stream: true,
+            tools: None,
         };
 
         let req = self
@@ -459,10 +529,7 @@ mod tests {
         };
         let client = OpenAiCompatClient::new();
         let (tx, mut rx) = mpsc::channel(16);
-        let messages = vec![ChatMessage {
-            role: "user".to_owned(),
-            content: "Say hi".to_owned(),
-        }];
+        let messages = vec![ChatMessage::user("Say hi")];
 
         let full = client
             .chat_completions_stream(&profile, &messages, 0.1, tx)
@@ -517,14 +584,7 @@ mod tests {
         let client = OpenAiCompatClient::new();
 
         let chat = client
-            .chat_completions(
-                &profile,
-                &[ChatMessage {
-                    role: "user".to_owned(),
-                    content: "Ping".to_owned(),
-                }],
-                0.2,
-            )
+            .chat_completions(&profile, &[ChatMessage::user("Ping")], 0.2)
             .await
             .expect("chat ok");
         assert_eq!(chat.choices[0].message.content, "Done.");

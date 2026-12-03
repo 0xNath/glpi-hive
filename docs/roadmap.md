@@ -76,13 +76,16 @@ Goal: live streaming UX for technicians without timeline pollution.
 
 Goal: recipient-aware mail enrichment and proactive digests, strictly fail-open.
 
-- **M4.1 — Recipient-aware notification hook**: hook GLPI notification rendering to
-  inject plain-language requester summaries or technical context + similar resolved
-  tickets for technicians, with strict latency budget and immediate fail-open fallback.
+- **M4.1 — Recipient-aware notification hook** *(core implemented in
+  `plugin/src/SmartMail.php`, `server/src/quota.rs`, and `server/src/pipeline.rs`)*:
+  fetch cached AI summaries keyed by `(ticket_id, date_mod, audience)` within a strict
+  latency budget (`smart_mail_budget_ms`), warming asynchronously on miss and falling back
+  immediately to standard GLPI emails on timeout or Valkey error.
 - **M4.2 — Periodic digest scheduler**: server jobs generating per-entity/per-group
   digests for SLA alerts, pending approvals, and recurring incident detection.
-- **M4.3 — Notification fail-open chaos tests**: verify standard GLPI emails are sent
-  unchanged when Valkey, the Rust server, or LLM times out or returns errors.
+- **M4.3 — Notification fail-open chaos tests** *(unit tests in
+  `plugin/tests/smart_mail_test.php`)*: verify standard GLPI emails are sent unchanged
+  when Valkey, the Rust server, or LLM times out or returns errors.
 
 ---
 

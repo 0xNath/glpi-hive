@@ -78,6 +78,7 @@ AI assistant, enterprise document RAG, and intelligent mail notifications for **
 
 - [Architecture](docs/architecture.md)
 - [Security & Trust Model](docs/security.md)
+- [Integrations & Credentials Guide](docs/integrations.md)
 - [Roadmap](docs/roadmap.md)
 
 ## Development Quickstart

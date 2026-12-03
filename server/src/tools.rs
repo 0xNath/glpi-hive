@@ -188,6 +188,19 @@ pub enum ToolExecutionStatus {
     PendingApproval,
 }
 
+/// Result of [`ToolRegistry::authorize`] before running an external executor.
+#[derive(Debug, Clone)]
+pub enum AuthorizationOutcome {
+    Authorized {
+        spec: ToolSpec,
+        arguments_hash: String,
+        approval_id: Option<String>,
+    },
+    PendingApproval {
+        audit: AuditRecord,
+    },
+}
+
 /// Result of calling [`ToolRegistry::invoke`].
 #[derive(Debug, Clone)]
 pub struct ToolExecutionResult {
@@ -344,9 +357,10 @@ impl ToolRegistry {
         Ok(())
     }
 
-    /// Invoke an allowlisted tool with GLPI scope, JSON schema, and HITL approval enforcement.
+    /// Authorize an allowlisted tool call (allowlist + GLPI scope + JSON schema + HITL token)
+    /// without executing it yet. External async executors MUST call this before dispatching HTTP.
     #[allow(clippy::too_many_arguments)]
-    pub fn invoke(
+    pub fn authorize(
         &mut self,
         tool_name: &str,
         arguments: &Value,
@@ -354,7 +368,7 @@ impl ToolRegistry {
         ticket_id: i64,
         caller_profiles: &HashSet<String>,
         approval: Option<&ApprovalToken>,
-    ) -> Result<ToolExecutionResult, ToolError> {
+    ) -> Result<AuthorizationOutcome, ToolError> {
         let args_hash = canonical_arguments_hash(arguments);
 
         let Some(spec) = self.specs.get(tool_name).cloned() else {
@@ -411,32 +425,95 @@ impl ToolRegistry {
                     reason: "explicit GLPI human-in-the-loop approval required".to_owned(),
                 };
                 self.audit_log.push(audit.clone());
-                return Ok(ToolExecutionResult {
-                    status: ToolExecutionStatus::PendingApproval,
-                    audit,
-                    output: None,
-                });
+                return Ok(AuthorizationOutcome::PendingApproval { audit });
             }
         }
 
-        let executor = &self.executors[&spec.name];
-        let output = executor.execute(&spec, arguments)?;
+        Ok(AuthorizationOutcome::Authorized {
+            spec,
+            arguments_hash: args_hash,
+            approval_id: approval.map(|a| a.approval_id.clone()),
+        })
+    }
+
+    /// Record an executed audit entry after an async external executor succeeds.
+    pub fn record_executed(
+        &mut self,
+        ticket_id: i64,
+        user_id: i64,
+        spec: &ToolSpec,
+        arguments_hash: String,
+        approval_id: Option<String>,
+    ) -> AuditRecord {
         let audit = AuditRecord {
             ticket_id,
-            user_id: scope.user_id,
+            user_id,
             tool_name: spec.name.clone(),
             risk: spec.risk,
             status: AuditStatus::Executed,
-            arguments_hash: args_hash,
-            approval_id: approval.map(|a| a.approval_id.clone()),
+            arguments_hash,
+            approval_id,
             reason: String::new(),
         };
         self.audit_log.push(audit.clone());
-        Ok(ToolExecutionResult {
-            status: ToolExecutionStatus::Executed,
-            audit,
-            output: Some(output),
-        })
+        audit
+    }
+
+    /// Register a tool specification without an in-process sync executor (for async HTTP executors).
+    pub fn register_spec(&mut self, spec: ToolSpec) {
+        self.specs.insert(spec.name.clone(), spec);
+    }
+
+    /// Invoke an allowlisted tool with GLPI scope, JSON schema, and HITL approval enforcement.
+    #[allow(clippy::too_many_arguments)]
+    pub fn invoke(
+        &mut self,
+        tool_name: &str,
+        arguments: &Value,
+        scope: &AccessScope,
+        ticket_id: i64,
+        caller_profiles: &HashSet<String>,
+        approval: Option<&ApprovalToken>,
+    ) -> Result<ToolExecutionResult, ToolError> {
+        match self.authorize(
+            tool_name,
+            arguments,
+            scope,
+            ticket_id,
+            caller_profiles,
+            approval,
+        )? {
+            AuthorizationOutcome::PendingApproval { audit } => Ok(ToolExecutionResult {
+                status: ToolExecutionStatus::PendingApproval,
+                audit,
+                output: None,
+            }),
+            AuthorizationOutcome::Authorized {
+                spec,
+                arguments_hash,
+                approval_id,
+            } => {
+                let executor = self.executors.get(&spec.name).ok_or_else(|| {
+                    ToolError::Execution(format!(
+                        "no in-process executor registered for '{}'",
+                        spec.name
+                    ))
+                })?;
+                let output = executor.execute(&spec, arguments)?;
+                let audit = self.record_executed(
+                    ticket_id,
+                    scope.user_id,
+                    &spec,
+                    arguments_hash,
+                    approval_id,
+                );
+                Ok(ToolExecutionResult {
+                    status: ToolExecutionStatus::Executed,
+                    audit,
+                    output: Some(output),
+                })
+            }
+        }
     }
 }
 
