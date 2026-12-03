@@ -1,0 +1,51 @@
+# Example compose stack for local development and evaluation of glpi-hive:
+#   - valkey: job queue (ai:*) and optional glpi-realtime draft streaming (rt:d:*, rt:dc)
+#   - ollama: on-premise OpenAI-compatible LLM & embeddings endpoint
+#   - hive-worker: Python async worker
+#
+# Never commit real passwords; replace CHANGE-ME-* values or load them from a local .env file.
+# Works with both `podman compose` (rootless) and `docker compose`.
+
+services:
+  valkey:
+    image: docker.io/valkey/valkey:9.0
+    command: ["valkey-server", "--aclfile", "/etc/valkey/rt-ai.acl", "--appendonly", "yes"]
+    volumes:
+      - ./valkey-rt-ai.acl:/etc/valkey/rt-ai.acl:ro
+      - valkey-data:/data
+    ports:
+      - "127.0.0.1:6379:6379"
+    restart: unless-stopped
+
+  ollama:
+    image: docker.io/ollama/ollama:0.5.7
+    ports:
+      - "127.0.0.1:11434:11434"
+    volumes:
+      - ollama-data:/root/.ollama
+    restart: unless-stopped
+
+  hive-worker:
+    image: docker.io/library/python:3.12-slim
+    working_dir: /app/worker
+    command: ["python3", "-m", "unittest", "discover", "-s", "tests", "-v"]
+    volumes:
+      - ../../worker:/app/worker:ro
+    environment:
+      HIVE_VALKEY_URL: "redis://valkey:6379/6"
+      HIVE_VALKEY_USERNAME: "rt-ai"
+      HIVE_VALKEY_PASSWORD: "${HIVE_VALKEY_PASSWORD:-CHANGE-ME-rt-ai}"
+      HIVE_LOCAL_LLM_URL: "http://ollama:11434/v1"
+      HIVE_LOCAL_CHAT_MODEL: "mistral:7b"
+      HIVE_LOCAL_EMBED_MODEL: "nomic-embed-text"
+      # Optional cloud fallback (leave empty for 100% on-premise):
+      HIVE_CLOUD_LLM_URL: ""
+      HIVE_CLOUD_LLM_API_KEY: ""
+    depends_on:
+      - valkey
+      - ollama
+    restart: "no"
+
+volumes:
+  valkey-data:
+  ollama-data:

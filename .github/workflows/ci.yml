@@ -1,0 +1,47 @@
+name: CI
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+# Actions are pinned to a full commit SHA (version in comment).
+jobs:
+  php:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
+        with:
+          php-version: "8.4"
+
+      - name: PHP syntax check
+        run: |
+          for f in plugin/setup.php plugin/hook.php plugin/src/*.php plugin/tests/*.php; do
+            php -l "$f"
+          done
+
+      - name: PHP unit tests
+        run: php plugin/tests/queue_test.php
+
+  python:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Check Python version
+        run: python3 --version
+
+      - name: Python bytecode syntax check
+        run: python3 -m compileall -q worker/src worker/tests
+
+      - name: Python unit tests
+        run: python3 -m unittest discover -s worker/tests -v

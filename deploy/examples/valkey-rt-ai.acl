@@ -1,0 +1,15 @@
+# Valkey ACL snippet for glpi-hive's dedicated `rt-ai` user.
+#
+# Trust boundary invariant (see docs/security.md):
+#   - `rt-ai` may access ONLY:
+#       * `~ai:*` keys and `&ai:*` channels (job queue, worker state, copilot streams)
+#       * `~rt:d:*` keys and `&rt:dc` channel (glpi-realtime shared draft streaming)
+#   - `rt-ai` is EXPLICITLY DENIED `rt:s:*` (WebSocket sessions) and `rt:g:*` (per-item
+#     access grants). Even a compromised AI worker cannot forge GLPI sessions or grants.
+#
+# Replace `>CHANGE-ME-rt-ai` with a strong password (or `#<sha256 hex>` from
+# `printf '%s' 'secret' | sha256sum` to avoid storing cleartext in this file).
+
+user default off resetkeys resetchannels -@all
+
+user rt-ai on >CHANGE-ME-rt-ai resetkeys resetchannels ~ai:* ~rt:d:* &ai:* &rt:dc -@all +auth +hello +ping +select +client|setname +get +set +del +exists +expire +pexpire +ttl +lpush +rpush +lpop +rpop +blpop +brpop +llen +hget +hgetall +hset +hdel +publish +subscribe +unsubscribe

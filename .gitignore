@@ -1,0 +1,36 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+*.egg-info/
+dist/
+build/
+
+# PHP / Composer
+plugin/vendor/
+.phpunit.result.cache
+
+# Node / frontend (future copilot bundle)
+node_modules/
+
+# Local environment & secrets
+.env
+.env.*
+!.env.example
+*.local.env
+
+# Data / vector stores / caches
+data/
+*.sqlite
+*.sqlite3
+
+# Editors & OS
+.vscode/
+.idea/
+.DS_Store
+*~
