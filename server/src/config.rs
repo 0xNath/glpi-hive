@@ -9,6 +9,9 @@ use figment::providers::{Env, Format, Serialized, Toml};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
+use crate::connectors::fileshare::FileShareSourceConfig;
+use crate::connectors::sharepoint::SharePointSourceConfig;
+
 /// Configuration errors returned by [`Config::load`] and [`Config::validate`].
 #[derive(Debug, Error)]
 pub enum ConfigError {
@@ -27,6 +30,7 @@ pub struct Config {
     pub routing: RoutingPolicy,
     pub realtime: RealtimeConfig,
     pub tools: ToolsConfig,
+    pub connectors: ConnectorsConfig,
     pub logging: LoggingConfig,
 }
 
@@ -201,6 +205,14 @@ pub struct ToolsConfig {
     pub dynatrace: Option<DynatraceConfig>,
 }
 
+/// Optional enterprise document connector sources (file shares & SharePoint Online).
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct ConnectorsConfig {
+    pub file_shares: Vec<FileShareSourceConfig>,
+    pub sharepoint: Vec<SharePointSourceConfig>,
+}
+
 /// Structured logging configuration.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(default)]
@@ -302,6 +314,32 @@ impl Config {
                     "tools.n8n_allowlist '{}' has invalid risk '{}' (expected 'read_only' or 'action')",
                     entry.name, entry.risk
                 )));
+            }
+        }
+        for fs_src in &self.connectors.file_shares {
+            if fs_src.name.trim().is_empty() {
+                return Err(ConfigError::Invalid(
+                    "connectors.file_shares entry name must not be empty".to_owned(),
+                ));
+            }
+            if fs_src.max_file_bytes == 0 {
+                return Err(ConfigError::Invalid(format!(
+                    "connectors.file_shares '{}' max_file_bytes must be > 0",
+                    fs_src.name
+                )));
+            }
+        }
+        for sp_src in &self.connectors.sharepoint {
+            if sp_src.name.trim().is_empty()
+                || sp_src.tenant_id.trim().is_empty()
+                || sp_src.client_id.trim().is_empty()
+                || sp_src.site_id.trim().is_empty()
+                || sp_src.drive_id.trim().is_empty()
+            {
+                return Err(ConfigError::Invalid(
+                    "connectors.sharepoint entries must set name, tenant_id, client_id, site_id, and drive_id"
+                        .to_owned(),
+                ));
             }
         }
         Ok(())
