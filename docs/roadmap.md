@@ -6,25 +6,26 @@ and fail-open invariants in [docs/security.md](security.md).
 
 ---
 
-## Milestone 1 — MVP: Async Core, Hybrid LLM & `@IA` Private Followup
+## Milestone 1 — MVP: Async Core (Rust + PHP), Hybrid LLM & `@IA` Private Followup
 
 Goal: end-to-end `@IA` private followup on tickets with hybrid LLM routing and zero
 blocking calls in PHP-FPM.
 
-- **M1.1 — Plugin config UI & secured credentials**: admin config page in GLPI for
-  Valkey connection, `ai` queue prefix, default LLM profile hints, and enabled modes;
-  register secrets in `Hooks::SECURED_CONFIGS`.
-- **M1.2 — Valkey queue transport (PHP + Python)**: wire `GlpiPlugin\Hive\JobQueue` to
-  `phpredis` (fail-open, bounded timeout) and `glpi_hive.queue` to `redis-py` / `valkey`
-  with consumer loop, retries, and dead-letter list.
-- **M1.3 — OpenAI-compatible HTTP client**: implement async HTTP calls in
-  `glpi_hive.llm` (`/v1/chat/completions`, `/v1/embeddings`) with timeouts, retries,
-  and entity/sensitivity routing (local vs cloud).
-- **M1.4 — `@IA` mention hook & private followup writer**: detect `@IA` in ticket
-  followups/tasks, enqueue `ticket.mention` with GLPI-verified `AccessScope` and ticket
-  context, and post the generated private followup via GLPI internal API.
-- **M1.5 — Integration tests & local compose stack**: verify full PHP -> Valkey ->
-  Python -> mock OpenAI server loop in CI.
+- **M1.1 — Plugin config UI, profile rights & secured credentials**: admin config page
+  in GLPI (`front/config.php`, `Hooks::CONFIG_PAGE`), profile rights (`Access`,
+  `ProfileTab`), and secrets registered in `Hooks::SECURED_CONFIGS`.
+- **M1.2 — Valkey queue transport (PHP + Rust)**: wire `GlpiPlugin\Hive\JobQueue` to
+  `phpredis` (fail-open, bounded timeout) and `server/src/queue.rs` to `fred` (`ai:jobs`
+  `BRPOP` consumer loop with `ai:jobs:dead` dead-letter list).
+- **M1.3 — OpenAI-compatible HTTP/SSE client (Rust)**: implement async streaming &
+  non-streaming `/v1/chat/completions` and `/v1/embeddings` in `server/src/llm.rs` with
+  entity/sensitivity routing (local vs cloud).
+- **M1.4 — `@IA` mention hook, secret redaction & AJAX endpoint**: detect `@IA` in
+  ticket followups (`MentionHook`), redact secrets via `glpi-documentaliste` with
+  built-in fallback, expose fail-open `ajax/ask.php`, and post generated private
+  followups via GLPI internal API.
+- **M1.5 — Integration tests & local compose stack**: verify Rust `cargo fmt`/`clippy`/
+  `test` (with local mock TCP SSE server) and PHP lint/unit tests in CI.
 
 ---
 
@@ -37,8 +38,8 @@ Goal: ACL-filtered retrieval over GLPI tickets, attachments, and file shares.
   metadata (`entities_id`, `groups`, `visibility`, `source_ref`).
 - **M2.2 — `glpi-documentaliste` bridge & secret redaction**: detect when
   `glpi-documentaliste` is active, reuse its text extraction/OCR, and enforce
-  `SensitiveContentDetector::redact()` before indexing or LLM calls; add fallback
-  redaction when not installed.
+  `SensitiveContentDetector::redact()` before indexing or LLM calls; keep built-in
+  fallback redaction when not installed.
 - **M2.3 — Ticket & Knowledge Base indexer**: incremental indexing of resolved tickets
   and GLPI KB articles with entity/group/visibility metadata.
 - **M2.4 — File share connector (local / NFS / SMB)**: incremental scanner using
@@ -54,8 +55,9 @@ Goal: ACL-filtered retrieval over GLPI tickets, attachments, and file shares.
 Goal: live streaming UX for technicians without timeline pollution.
 
 - **M3.1 — `glpi-realtime` streaming publisher (`rt-ai`)**: stream LLM tokens into
-  `rt:d:*` / `rt:dc` using the restricted `rt-ai` Valkey ACL user, with cancel/abort
-  support and graceful fallback when `glpi-realtime` is absent.
+  `rt:d:{room}:followup:ai-{job_id}`, `rt:dl:{room}`, and `rt:dc` via
+  `server/src/realtime_bridge.rs`, with cancel/abort support and fail-open fallback when
+  `glpi-realtime` is absent.
 - **M3.2 — Shared draft "Generate AI draft" & "Take over" UX**: ticket UI trigger that
   enqueues `ticket.draft`, displays live streamed draft, and lets a technician take over
   and send.
@@ -71,10 +73,10 @@ Goal: recipient-aware mail enrichment and proactive digests, strictly fail-open.
 - **M4.1 — Recipient-aware notification hook**: hook GLPI notification rendering to
   inject plain-language requester summaries or technical context + similar resolved
   tickets for technicians, with strict latency budget and immediate fail-open fallback.
-- **M4.2 — Periodic digest scheduler**: worker jobs generating per-entity/per-group
+- **M4.2 — Periodic digest scheduler**: server jobs generating per-entity/per-group
   digests for SLA alerts, pending approvals, and recurring incident detection.
 - **M4.3 — Notification fail-open chaos tests**: verify standard GLPI emails are sent
-  unchanged when Valkey, worker, or LLM times out or returns errors.
+  unchanged when Valkey, the Rust server, or LLM times out or returns errors.
 
 ---
 
@@ -88,7 +90,7 @@ operations tooling.
   and groups.
 - **M5.2 — Dynatrace read-only observability tools**: wire HTTP clients for API v2
   (`/problems`, `/entities`, `/metrics/query`) and Grail DQL logs/traces into
-  `glpi_hive.tools`, correlating active incidents/latency/errors during ticket
+  `server/src/tools.rs`, correlating active incidents/latency/errors during ticket
   troubleshooting.
 - **M5.3 — n8n allowlist & GLPI HITL approval workflow**: admin UI for allowlisted n8n
   workflows (webhook / MCP trigger, JSON schema, entity/profile scope, `read_only` vs
@@ -98,4 +100,4 @@ operations tooling.
   routing decisions, tool invocations, fail-open counts), structured audit logs of RAG
   sources and tools used per answer.
 - **M5.5 — Packaging, upgrade tests & e2e matrix**: GLPI 11 & 12 disposable e2e tests,
-  release packaging, and administrator runbooks.
+  static Rust release binaries / OCI image, and administrator runbooks.

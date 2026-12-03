@@ -1,7 +1,7 @@
 # Example compose stack for local development and evaluation of glpi-hive:
-#   - valkey: job queue (ai:*) and optional glpi-realtime draft streaming (rt:d:*, rt:dc)
+#   - valkey: job queue (ai:*) and optional glpi-realtime v2 draft streaming (rt:d:*, rt:dl:*, rt:dc)
 #   - ollama: on-premise OpenAI-compatible LLM & embeddings endpoint
-#   - hive-worker: Python async worker
+#   - hive-server: Rust async AI server (`server/`)
 #
 # Never commit real passwords; replace CHANGE-ME-* values or load them from a local .env file.
 # Works with both `podman compose` (rootless) and `docker compose`.
@@ -25,22 +25,21 @@ services:
       - ollama-data:/root/.ollama
     restart: unless-stopped
 
-  hive-worker:
-    image: docker.io/library/python:3.12-slim
-    working_dir: /app/worker
-    command: ["python3", "-m", "unittest", "discover", "-s", "tests", "-v"]
+  hive-server:
+    image: docker.io/library/rust:1.91-slim
+    working_dir: /app/server
+    command: ["cargo", "run", "--", "--check"]
     volumes:
-      - ../../worker:/app/worker:ro
+      - ../../server:/app/server:ro
+      - cargo-target:/app/server/target
     environment:
-      HIVE_VALKEY_URL: "redis://valkey:6379/6"
-      HIVE_VALKEY_USERNAME: "rt-ai"
-      HIVE_VALKEY_PASSWORD: "${HIVE_VALKEY_PASSWORD:-CHANGE-ME-rt-ai}"
-      HIVE_LOCAL_LLM_URL: "http://ollama:11434/v1"
-      HIVE_LOCAL_CHAT_MODEL: "mistral:7b"
-      HIVE_LOCAL_EMBED_MODEL: "nomic-embed-text"
-      # Optional cloud fallback (leave empty for 100% on-premise):
-      HIVE_CLOUD_LLM_URL: ""
-      HIVE_CLOUD_LLM_API_KEY: ""
+      GLPI_HIVE_VALKEY__URL: "redis://valkey:6379/6"
+      GLPI_HIVE_VALKEY__USERNAME: "rt-ai"
+      GLPI_HIVE_VALKEY__PASSWORD: "${HIVE_VALKEY_PASSWORD:-CHANGE-ME-rt-ai}"
+      GLPI_HIVE_VALKEY__QUEUE_KEY: "ai:jobs"
+      GLPI_HIVE_REALTIME__ENABLED: "false"
+      GLPI_HIVE_ROUTING__FORCE_LOCAL_FOR_RESTRICTED: "true"
+      GLPI_HIVE_ROUTING__FORCE_LOCAL_FOR_EMBEDDINGS: "true"
     depends_on:
       - valkey
       - ollama
@@ -49,3 +48,4 @@ services:
 volumes:
   valkey-data:
   ollama-data:
+  cargo-target:
