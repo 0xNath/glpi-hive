@@ -29,6 +29,59 @@ final class JobQueue
     }
 
     /**
+     * Create a fail-open Valkey-backed JobQueue using `phpredis` and plugin configuration.
+     */
+    public static function fromConfig(): self
+    {
+        $cfg = Config::all();
+        $dsn = is_string($cfg['valkey_dsn'] ?? null) ? $cfg['valkey_dsn'] : 'unix:///run/valkey/valkey.sock';
+        $db = (int) ($cfg['valkey_db'] ?? 6);
+        $username = is_string($cfg['valkey_username'] ?? null) ? $cfg['valkey_username'] : 'rt-ai';
+        $password = is_string($cfg['valkey_password'] ?? null) ? $cfg['valkey_password'] : '';
+        $timeoutSec = max(0.05, ((int) ($cfg['queue_timeout_ms'] ?? 200)) / 1000.0);
+
+        return new self(static function (string $queueKey, string $payload) use (
+            $dsn,
+            $db,
+            $username,
+            $password,
+            $timeoutSec
+        ): void {
+            if (!class_exists(\Redis::class)) {
+                throw new \RuntimeException('phpredis extension is not installed');
+            }
+
+            $redis = new \Redis();
+            if (str_starts_with($dsn, 'unix://')) {
+                $socketPath = substr($dsn, 7);
+                $connected = $redis->connect($socketPath, 0, $timeoutSec);
+            } else {
+                $parts = parse_url($dsn);
+                $host = is_array($parts) && is_string($parts['host'] ?? null) ? $parts['host'] : '127.0.0.1';
+                $port = is_array($parts) && isset($parts['port']) ? (int) $parts['port'] : 6379;
+                $connected = $redis->connect($host, $port, $timeoutSec);
+            }
+
+            if (!$connected) {
+                throw new \RuntimeException('Unable to connect to Valkey');
+            }
+
+            if ($username !== '' && $password !== '') {
+                $redis->auth([$username, $password]);
+            } elseif ($password !== '') {
+                $redis->auth($password);
+            }
+
+            if ($db > 0) {
+                $redis->select($db);
+            }
+
+            $redis->lPush($queueKey, $payload);
+            $redis->close();
+        });
+    }
+
+    /**
      * Build a normalized job envelope with GLPI-verified caller scope.
      *
      * @param array<string, mixed> $callerScope
@@ -65,6 +118,7 @@ final class JobQueue
             'entities'        => $entities,
             'groups'          => $groups,
             'can_see_private' => (bool) ($callerScope['can_see_private'] ?? false),
+            'is_technician'   => (bool) ($callerScope['is_technician'] ?? true),
         ];
 
         return [
@@ -89,10 +143,11 @@ final class JobQueue
         array $callerScope,
         array $payload,
         string $sensitivity = 'internal',
-        string $priority = 'default'
+        string $priority = 'default',
+        ?string $jobId = null
     ): bool {
         try {
-            $envelope = self::buildEnvelope($jobType, $callerScope, $payload, $sensitivity);
+            $envelope = self::buildEnvelope($jobType, $callerScope, $payload, $sensitivity, $jobId);
             $encoded = json_encode($envelope, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES);
             $queueKey = Config::queueKey($priority);
             ($this->pushFn)($queueKey, $encoded);

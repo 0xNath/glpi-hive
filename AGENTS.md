@@ -2,7 +2,7 @@
 
 AI assistant, enterprise document RAG, and intelligent mail notifications for GLPI 11 and 12:
 GLPI plugin (`plugin/`, PHP 8.2+, key `hive`, namespace `GlpiPlugin\Hive`) and async AI
-worker (`worker/`, Python 3.12+).
+server (`server/`, Rust edition 2024, `#![forbid(unsafe_code)]`).
 
 **`CLAUDE.md` is the project's rulebook.** Every rule in it applies to any coding agent
 working here (where it says "Claude", read "the agent"). Read it in full before changing
@@ -20,16 +20,17 @@ anything. If `HANDOVER.md` exists, read it next.
   unmerged branches, rewriting published history, force pushes, deploying with `sudo`,
   spending money, or speaking publicly for the project.
 - **Security invariants (non-negotiable)**:
+  - `#![forbid(unsafe_code)]` across `server/`.
   - GLPI is the sole authority on identity and access rights.
   - **ACL before LLM**: every RAG chunk carries `entities_id`, `groups`, and `visibility`
     metadata and is filtered *before* entering any LLM prompt.
   - **Secret redaction**: when `glpi-documentaliste` is installed, always redact secrets
     via `SensitiveContentDetector::redact()` before indexing or sending text to any LLM.
-  - **Fail-open everywhere**: GLPI must never block or break if Valkey, the worker, or an
-    LLM endpoint is slow or unreachable. Zero blocking LLM calls in PHP-FPM.
-  - **Least-privilege Valkey ACL**: when integrating with `glpi-realtime`, the AI worker
-    uses a dedicated `rt-ai` user limited to `rt:d:*`, `rt:dc`, and `ai:*` — never
-    `rt:s:*` (sessions) or `rt:g:*` (grants).
+  - **Fail-open everywhere**: GLPI must never block or break if Valkey, the Rust server,
+    or an LLM endpoint is slow or unreachable. Zero blocking LLM calls in PHP-FPM.
+  - **Least-privilege Valkey ACL**: when integrating with `glpi-realtime`, the AI server
+    uses a dedicated `rt-ai` user limited to `rt:d:*`, `rt:dl:*`, `rt:dc`, and `ai:*` —
+    never `rt:s:*` (sessions) or `rt:g:*` (grants).
 - A bug fix comes with a test that fails without it: show it failing on the old code.
 - Verify by running commands and report the actual output.
 - Dependencies and CI actions: exact versions at least two weeks old; pin GitHub Actions
@@ -40,8 +41,8 @@ anything. If `HANDOVER.md` exists, read it next.
 ## This machine
 
 - Shared maintainer desktop (31 GiB RAM): **one heavy job at a time** (never run two
-  heavy jobs together: container builds, e2e environments, local LLM inference, large test
-  suites). Tear down disposable environments when finished.
+  heavy jobs together: container builds, cargo build/test, e2e environments, local LLM
+  inference, large test suites). Tear down disposable environments when finished.
 - `composer` is not installed locally; PHPStan runs in CI. Do not download unpinned tool
   binaries locally.
 - Podman, not Docker; rootless: no port below 1024, unix socket paths under 108 bytes.

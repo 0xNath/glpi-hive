@@ -14,6 +14,29 @@ concurrency:
 
 # Actions are pinned to a full commit SHA (version in comment).
 jobs:
+  rust:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # stable branch, 2026-10-15
+        with:
+          toolchain: stable
+          components: clippy, rustfmt
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: server
+
+      - name: Rust format check
+        run: cargo fmt --manifest-path server/Cargo.toml -- --check
+
+      - name: Rust clippy
+        run: cargo clippy --manifest-path server/Cargo.toml --all-targets -- -D warnings
+
+      - name: Rust unit & integration tests
+        run: cargo test --manifest-path server/Cargo.toml
+
   php:
     runs-on: ubuntu-24.04
     steps:
@@ -25,23 +48,12 @@ jobs:
 
       - name: PHP syntax check
         run: |
-          for f in plugin/setup.php plugin/hook.php plugin/src/*.php plugin/tests/*.php; do
+          for f in plugin/setup.php plugin/hook.php plugin/front/*.php plugin/ajax/*.php plugin/src/*.php plugin/tests/*.php; do
             php -l "$f"
           done
 
       - name: PHP unit tests
-        run: php plugin/tests/queue_test.php
-
-  python:
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Check Python version
-        run: python3 --version
-
-      - name: Python bytecode syntax check
-        run: python3 -m compileall -q worker/src worker/tests
-
-      - name: Python unit tests
-        run: python3 -m unittest discover -s worker/tests -v
+        run: |
+          for t in plugin/tests/*_test.php; do
+            php "$t"
+          done

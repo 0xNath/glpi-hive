@@ -17,6 +17,7 @@ function plugin_hive_install(): bool
                 \GlpiPlugin\Hive\Config::defaults()
             );
         }
+        \GlpiPlugin\Hive\ProfileTab::installDefaults();
     } catch (\Throwable $e) {
         error_log('[glpi-hive] install warning: ' . $e->getMessage());
         return false;
@@ -34,6 +35,7 @@ function plugin_hive_uninstall(): bool
                 array_keys(\GlpiPlugin\Hive\Config::defaults())
             );
         }
+        \GlpiPlugin\Hive\ProfileTab::uninstallDefaults();
     } catch (\Throwable $e) {
         error_log('[glpi-hive] uninstall warning: ' . $e->getMessage());
         return false;
@@ -51,8 +53,7 @@ function plugin_hive_uninstall(): bool
 function plugin_hive_item_add_followup($item): void
 {
     try {
-        // Milestone 1.4: detect @IA mentions and enqueue a `ticket.mention` job via JobQueue.
-        unset($item);
+        \GlpiPlugin\Hive\MentionHook::handleFollowup($item);
     } catch (\Throwable $e) {
         error_log('[glpi-hive] followup hook failed open: ' . $e->getMessage());
     }

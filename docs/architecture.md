@@ -1,7 +1,8 @@
 # Architecture
 
 `glpi-hive` separates synchronous GLPI request handling (PHP) from asynchronous AI
-inference and document indexing (Python), connected by a Valkey job queue.
+inference, RAG retrieval, and operational tool calling (Rust), connected by a Valkey
+job queue.
 
 ## High-Level Topology
 
@@ -9,16 +10,16 @@ inference and document indexing (Python), connected by a Valkey job queue.
 +-------------------------------------------------------------------+
 | GLPI 11 / 12 (PHP-FPM)                                            |
 |   plugin/ (key: hive, namespace: GlpiPlugin\Hive)                 |
-|   - Auth, entity/group/visibility resolution                      |
-|   - Hooks (@IA mention, mail notification, ticket copilot API)    |
+|   - Auth, entity/group/visibility resolution (src/Access.php)     |
+|   - Hooks (@IA mention, config UI, profile tab, ajax/ask.php)     |
 |   - Optional glpi-documentaliste extraction + secret redaction    |
-|   - Non-blocking JobQueue -> Valkey (ai:queue:*)                  |
+|   - Non-blocking JobQueue -> Valkey (ai:jobs / ai:queue:*)        |
 +-------------------------------+-----------------------------------+
                                 |
-                                v  Valkey (dedicated ACLs)
+                                v  Valkey (dedicated rt-ai ACL)
 +-------------------------------------------------------------------+
-| Async AI Worker (worker/, Python 3.12+)                           |
-|   - Queue consumer (ai:queue:*)                                   |
+| Async AI Server (server/, Rust edition 2024, forbid(unsafe_code)) |
+|   - Queue consumer (ai:jobs, dead-letter ai:jobs:dead)            |
 |   - ACL filter (entities_id, groups, visibility) BEFORE LLM       |
 |   - Hybrid LLM router (on-prem Ollama/vLLM + cloud OpenAI/Mistral)|
 |   - Document connectors (File shares, SharePoint Online)          |
@@ -36,54 +37,61 @@ inference and document indexing (Python), connected by a Valkey job queue.
 
 ### 1. GLPI Plugin (`plugin/`)
 - **`setup.php`**: declares plugin metadata (GLPI 11.0.0–12.0.99, PHP ≥ 8.2), PSR-4
-  autoloader for `GlpiPlugin\Hive\`, secured config keys, and wraps all runtime hook
-  registration in a fail-open `try { ... } catch (\Throwable)`.
+  autoloader for `GlpiPlugin\Hive\`, `Hooks::SECURED_CONFIGS`, `Hooks::CONFIG_PAGE`,
+  `ProfileTab`, and wraps all runtime hook registration in a fail-open
+  `try { ... } catch (\Throwable)`.
 - **`hook.php`**: install/uninstall lifecycle hooks and GLPI event hooks.
-- **`src/Config.php`**: reads/writes plugin configuration in GLPI's `plugin:hive`
-  context (Valkey connection, enabled modes, sensitivity routing hints, fail-open
-  timeouts).
+- **`src/Config.php`** & **`front/config.php`**: reads/writes plugin configuration in
+  GLPI's `plugin:hive` context (Valkey connection, queue key, enabled modes, sensitivity
+  routing hints, fail-open timeouts).
+- **`src/Access.php`** & **`src/ProfileTab.php`**: authoritative GLPI session & profile
+  rights (`plugin_hive`) and caller scope resolution (`user_id`, `entities`, `groups`,
+  `can_see_private`, `is_technician`, `profiles`).
+- **`src/MentionHook.php`**: detects `@IA` mentions in ticket followups, redacts secrets
+  via `glpi-documentaliste`'s `SensitiveContentDetector::redact()` (with built-in
+  fallback), and enqueues `ticket.mention` jobs fail-open.
+- **`ajax/ask.php`**: session/CSRF/rights-gated non-blocking endpoint for Copilot and
+  shared draft requests.
 - **`src/JobQueue.php`**: builds normalized job envelopes carrying GLPI-verified
-  `caller_scope` (`user_id`, `entities`, `groups`, `can_see_private`) and pushes them
-  non-blockingly to Valkey (`ai:queue:<priority>`). If Valkey is unreachable, returns
-  `false` and logs without throwing.
+  `caller_scope` and pushes them non-blockingly to Valkey. If Valkey is unreachable,
+  returns `false` and logs without throwing.
 
-### 2. Async Worker (`worker/`)
-- **`config.py`**: loads worker configuration (Valkey URL/credentials, LLM profiles,
-  routing policy, connector schedules).
-- **`llm.py`**: unified OpenAI-compatible HTTP client (`/v1/chat/completions` and
-  `/v1/embeddings`) with profile-based routing:
-  - Routes by `entity_id` and `sensitivity` (`public`, `internal`, `restricted`).
-  - Defaults embeddings and `restricted` / private ticket payloads to local on-premise
-    providers.
-- **`acl.py`**: mandatory pre-LLM access control gate. Evaluates every candidate RAG
-  chunk (`entities_id`, `groups`, `visibility`) against the GLPI-stamped `AccessScope`
-  before any chunk text is included in a prompt.
-- **`queue.py`**: consumes jobs from `ai:queue:*`, dispatches handlers, writes results
-  back to GLPI (or streams tokens to `glpi-realtime`), and records dead-letter entries on
-  unrecoverable failure.
-- **`tools.py`**: unified OpenAI tool-calling / MCP-ready registry with strict
-  allowlisting, JSON schema validation, GLPI entity/profile scoping, and Human-in-the-Loop
-  approval gating:
-  - **n8n**: allowlisted workflows (webhook or MCP trigger) tagged as `read_only`
-    (diagnostics/troubleshooting) or `action` (remediation/dev). `action` calls return
-    `pending_approval` until a technician explicitly approves the exact tool + argument
-    hash in GLPI, and every call emits a ticket audit record.
-  - **Dynatrace**: strictly `read_only` observability tools over API v2 (`/problems`,
-    `/entities`, `/metrics/query`) and Grail DQL (logs/traces) using a scoped read-only
-    API token to correlate active problems and telemetry with tickets.
+### 2. Async AI Server (`server/`, Rust)
+- **`src/main.rs`**: CLI entrypoint (`--config <path>`, `--check`), structured tracing,
+  Valkey `fred` client initialization, and graceful shutdown.
+- **`src/config.rs`**: `figment` TOML + `GLPI_HIVE_SECTION__KEY` environment
+  configuration (Valkey `rt-ai`, LLM profiles, hybrid routing policy, `glpi-realtime`
+  bridge, n8n allowlist, Dynatrace read-only config) with invariant validation.
+- **`src/acl.rs`**: mandatory pre-LLM access control gate (`filter_chunks`), hybrid
+  local-only routing enforcement (`must_route_locally`), and defense-in-depth secret
+  redaction (`redact_secrets`).
+- **`src/llm.rs`**: async OpenAI-compatible HTTP/SSE client (`/v1/chat/completions`
+  streaming & non-streaming, `/v1/embeddings`) backed by `reqwest` (`rustls-tls`) and
+  sensitivity/entity-aware `LlmRouter`.
+- **`src/realtime_bridge.rs`**: fail-open streaming publisher into `glpi-realtime` v2
+  shared draft keys (`rt:d:{room}:followup:ai-{job_id}`, `rt:dl:{room}`, `rt:dc`) using
+  only `rt-ai` ACL keys.
+- **`src/queue.rs`**: `JobEnvelope` decoding, `JobDispatcher`, and Valkey `BRPOP`
+  consumer loop on `ai:jobs` with dead-letter fallback (`ai:jobs:dead`).
+- **`src/tools.rs`**: unified OpenAI tool-calling / MCP-ready `ToolRegistry` with strict
+  allowlisting, JSON schema validation, GLPI entity/profile scoping, mandatory
+  `read_only` enforcement for Dynatrace API v2 + Grail DQL, and GLPI Human-in-the-Loop
+  `ApprovalToken` binding (`ticket_id`, `tool_name`, `sha256(canonical_args)`) for n8n
+  `action` workflows.
 
 ## Three Timeline Modes
 
 1. **Shared Draft Mode (with `glpi-realtime`)**
    - Technician triggers AI draft generation on a ticket.
    - PHP enqueues a `ticket.draft` job with the technician's `AccessScope`.
-   - Worker retrieves ACL-filtered context, streams tokens from the routed LLM, and
-     publishes draft updates via Valkey (`rt:d:*` / `rt:dc`) using the `rt-ai` ACL user.
+   - The Rust server retrieves ACL-filtered context, streams SSE tokens from the routed
+     LLM, and publishes draft updates via Valkey (`rt:d:*`, `rt:dl:*`, `rt:dc`) using
+     the `rt-ai` ACL user.
    - `glpi-realtime`'s Rust WebSocket server fans out updates to authorized room
      subscribers; the technician reviews and clicks **Take over** to own and send.
 2. **`@IA` Private Followup Mode**
    - A followup or task mentioning `@IA` enqueues a `ticket.mention` job.
-   - Worker generates a structured private followup (summary, hypotheses, checklist) and
+   - Server generates a structured private followup (summary, hypotheses, checklist) and
      posts it back as a private followup attributed to the configured AI bot user.
 3. **Copilot Side Panel**
    - Interactive Q&A session scoped to the current ticket plus authorized company docs.
@@ -97,7 +105,7 @@ inference and document indexing (Python), connected by a Valkey job queue.
   injected according to recipient role (plain language for requesters, technical context
   + similar resolved tickets for technicians). Otherwise GLPI sends its standard mail
   immediately (**fail-open**).
-- **Periodic digests**: scheduled worker jobs aggregate SLA risks, pending approvals,
+- **Periodic digests**: scheduled server jobs aggregate SLA risks, pending approvals,
   and recurring incident clusters per entity/group and dispatch digest emails.
 
 ## Document Connectors & RAG Ingestion

@@ -4,8 +4,9 @@
  * glpi-hive: AI assistant, enterprise document RAG, and intelligent notifications for GLPI.
  *
  * GLPI is the sole authority on identity and access rights. PHP-FPM never performs
- * blocking LLM calls: jobs are enqueued asynchronously for the Python worker, and every
- * external dependency fails open so GLPI keeps working if Valkey or the worker is down.
+ * blocking LLM calls: jobs are enqueued asynchronously for the Rust server (`server/`),
+ * and every external dependency fails open so GLPI keeps working if Valkey or the server
+ * is down.
  *
  * @license GPL-3.0-or-later
  */
@@ -79,8 +80,14 @@ function plugin_init_hive(): void
             return;
         }
 
-        // Runtime hooks (mention detection, mail enrichment, copilot API) will be
-        // registered here as milestones land.
+        $PLUGIN_HOOKS[Hooks::CONFIG_PAGE]['hive'] = 'front/config.php';
+
+        if (class_exists(\Plugin::class)) {
+            \Plugin::registerClass(\GlpiPlugin\Hive\ProfileTab::class, [
+                'addtabon' => ['Profile'],
+            ]);
+        }
+
         $PLUGIN_HOOKS[Hooks::ITEM_ADD]['hive'] = [
             'ITILFollowup' => 'plugin_hive_item_add_followup',
         ];

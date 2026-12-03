@@ -1,12 +1,20 @@
 # glpi-hive
 
+[![CI](https://github.com/0xNath/glpi-hive/actions/workflows/ci.yml/badge.svg)](https://github.com/0xNath/glpi-hive/actions/workflows/ci.yml)
+[![GLPI 11 | 12](https://img.shields.io/badge/GLPI-11%20%7C%2012-2f6feb)](plugin/setup.php)
+[![Rust server](https://img.shields.io/badge/Rust-server-dea584)](server/)
+[![PHP >= 8.2](https://img.shields.io/badge/PHP-%E2%89%A58.2-777bb4)](plugin/)
+[![License: GPL-3.0-or-later](https://img.shields.io/github/license/0xNath/glpi-hive)](LICENSE)
+
 AI assistant, enterprise document RAG, and intelligent mail notifications for **GLPI 11 and 12**.
 
 - **GLPI plugin** (`plugin/`, key `hive`, namespace `GlpiPlugin\Hive`, PHP 8.2+): hooks,
-  configuration, access control, and non-blocking job enqueueing.
-- **Async AI worker** (`worker/`, Python 3.12+): hybrid OpenAI-compatible LLM client
-  (on-premise + cloud), ACL-filtered RAG retrieval, external document connectors, and
-  optional streaming into `glpi-realtime`.
+  configuration (`Hooks::CONFIG_PAGE`, `Hooks::SECURED_CONFIGS`), profile access control,
+  `@IA` mention detection with secret redaction, and non-blocking job enqueueing.
+- **Async AI server** (`server/`, Rust edition 2024, `#![forbid(unsafe_code)]`, static
+  binary): hybrid OpenAI-compatible HTTP/SSE client (on-premise + cloud), ACL-filtered
+  RAG retrieval, allowlisted & HITL-gated operational tools (`n8n` + read-only
+  `Dynatrace`), and optional streaming into `glpi-realtime`.
 
 ## Key Features
 
@@ -23,11 +31,11 @@ AI assistant, enterprise document RAG, and intelligent mail notifications for **
   technical context and similar resolved tickets for technicians.
 - **Periodic digests**: SLA risk alerts, pending approvals, and recurring incident
   detection.
-- **Always fail-open**: if the worker or LLM is slow or unavailable, GLPI sends its
+- **Always fail-open**: if the server or LLM is slow or unavailable, GLPI sends its
   standard notification without delay.
 
 ### 3. Hybrid LLM Support
-- Single OpenAI-compatible HTTP interface (`/v1/chat/completions`, `/v1/embeddings`).
+- Single OpenAI-compatible HTTP/SSE interface (`/v1/chat/completions`, `/v1/embeddings`).
 - Run **on-premise models** (Ollama, vLLM, llama.cpp) and **cloud APIs** (Mistral,
   Azure OpenAI, OpenAI) simultaneously.
 - Route requests by **entity** and **sensitivity** (e.g., force embeddings and private
@@ -51,9 +59,9 @@ AI assistant, enterprise document RAG, and intelligent mail notifications for **
   with open tickets.
 
 ### 6. Ecosystem Integrations (Optional, Fail-Open)
-- **`glpi-realtime`**: dedicated restricted Valkey ACL user `rt-ai` (`rt:d:*`, `rt:dc`,
-  `ai:*` only — never `rt:s:*` or `rt:g:*`) streams tokens through `glpi-realtime`'s
-  Rust WebSocket server to authorized room subscribers.
+- **`glpi-realtime`**: dedicated restricted Valkey ACL user `rt-ai` (`rt:d:*`, `rt:dl:*`,
+  `rt:dc`, `ai:*` only — never `rt:s:*` or `rt:g:*`) streams tokens through
+  `glpi-realtime`'s Rust WebSocket server to authorized room subscribers.
 - **`glpi-documentaliste`**: when installed, reuses local text extraction and OCR, and
   **always redacts secrets via `SensitiveContentDetector::redact()`** before indexing or
   sending attachment text to any LLM.
@@ -75,12 +83,18 @@ AI assistant, enterprise document RAG, and intelligent mail notifications for **
 ## Development Quickstart
 
 ```bash
-# PHP syntax check and unit tests
-php -l plugin/setup.php plugin/hook.php plugin/src/*.php
-php plugin/tests/queue_test.php
+# Rust server formatting, lints, and tests
+cargo fmt --manifest-path server/Cargo.toml -- --check
+cargo clippy --manifest-path server/Cargo.toml --all-targets -- -D warnings
+cargo test --manifest-path server/Cargo.toml
 
-# Python worker unit tests
-python3 -m unittest discover -s worker/tests -v
+# PHP syntax check and unit tests
+for f in plugin/setup.php plugin/hook.php plugin/front/*.php plugin/ajax/*.php plugin/src/*.php plugin/tests/*.php; do
+  php -l "$f"
+done
+for t in plugin/tests/*_test.php; do
+  php "$t"
+done
 ```
 
 ## License
