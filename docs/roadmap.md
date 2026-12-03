@@ -33,20 +33,26 @@ blocking calls in PHP-FPM.
 
 Goal: ACL-filtered retrieval over GLPI tickets, attachments, and file shares.
 
-- **M2.1 — Vector & hybrid index backend**: pluggable store (e.g., Qdrant or pgvector /
-  SQLite-vec for small deployments) storing chunk text, embeddings, and mandatory ACL
-  metadata (`entities_id`, `groups`, `visibility`, `source_ref`).
-- **M2.2 — `glpi-documentaliste` bridge & secret redaction**: detect when
+- **M2.1 — Vector & hybrid index backend** *(in progress — `server/src/rag.rs`)*:
+  pluggable `ChunkStore` trait, `InMemoryChunkStore` with JSON snapshot persistence,
+  overlapping chunker with mandatory `acl::redact_secrets()`, and hybrid BM25 + cosine
+  similarity retrieval strictly applying `acl::filter_chunks` before scoring (Qdrant /
+  pgvector backends plug into `ChunkStore` next).
+- **M2.2 — `glpi-documentaliste` bridge & secret redaction** *(implemented in
+  `plugin/src/MentionHook.php` and `server/src/acl.rs`)*: detect when
   `glpi-documentaliste` is active, reuse its text extraction/OCR, and enforce
   `SensitiveContentDetector::redact()` before indexing or LLM calls; keep built-in
   fallback redaction when not installed.
 - **M2.3 — Ticket & Knowledge Base indexer**: incremental indexing of resolved tickets
   and GLPI KB articles with entity/group/visibility metadata.
-- **M2.4 — File share connector (local / NFS / SMB)**: incremental scanner using
-  `(path, mtime, sha256)`, parsers for PDF, DOCX, XLSX, PPTX, MD, TXT, and directory
-  permission mapping to GLPI entities/groups.
-- **M2.5 — ACL regression test suite**: adversarial tests proving cross-entity,
-  cross-group, and private-visibility chunks can never leak into prompts.
+- **M2.4 — File share connector (local / NFS / SMB)** *(implemented in
+  `server/src/connectors/fileshare.rs`)*: incremental scanner using
+  `(path, mtime, sha256)`, deletion pruning, symlink protection, size cap, safe text /
+  HTML extraction, and directory permission mapping to GLPI entities/groups (PDF/Office
+  parsers follow via `glpi-documentaliste` / local extractors).
+- **M2.5 — ACL regression test suite** *(implemented in `server/src/acl.rs`,
+  `server/src/rag.rs`, and `server/src/connectors/*`)*: adversarial tests proving
+  cross-entity, cross-group, and private-visibility chunks can never leak into prompts.
 
 ---
 
@@ -85,9 +91,11 @@ Goal: recipient-aware mail enrichment and proactive digests, strictly fail-open.
 Goal: Microsoft 365 document sync, approval-gated operational tools, and production
 operations tooling.
 
-- **M5.1 — SharePoint Online connector**: read-only Entra ID app (Microsoft Graph API),
-  Graph Delta API incremental sync, and site/library permission mapping to GLPI entities
-  and groups.
+- **M5.1 — SharePoint Online connector** *(implemented in
+  `server/src/connectors/sharepoint.rs`)*: read-only Entra ID app (Microsoft Graph API),
+  OAuth2 client-credentials token caching, Graph Delta API incremental sync
+  (`/sites/{site_id}/drives/{drive_id}/root/delta`), deleted item pruning, and
+  site/library permission mapping to GLPI entities and groups.
 - **M5.2 — Dynatrace read-only observability tools**: wire HTTP clients for API v2
   (`/problems`, `/entities`, `/metrics/query`) and Grail DQL logs/traces into
   `server/src/tools.rs`, correlating active incidents/latency/errors during ticket
