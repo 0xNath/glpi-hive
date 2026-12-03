@@ -34,6 +34,7 @@ pub enum PipelineMode {
     CopilotReply,
     SmartMailSummary,
     TechnicianDigest,
+    SelfServiceDeflect,
 }
 
 impl PipelineMode {
@@ -44,9 +45,50 @@ impl PipelineMode {
             "ticket.copilot" => Ok(Self::CopilotReply),
             "mail.summary" => Ok(Self::SmartMailSummary),
             "mail.digest" => Ok(Self::TechnicianDigest),
+            "ticket.deflect" => Ok(Self::SelfServiceDeflect),
             other => Err(PipelineError::UnsupportedJobType(other.to_owned())),
         }
     }
+}
+
+/// Suggestion returned by self-service ticket deflection (public KB + authorized entity docs only).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct DeflectionSuggestion {
+    pub source_id: String,
+    pub title: String,
+    pub url_or_path: String,
+    pub excerpt: String,
+    pub score: f32,
+}
+
+/// Self-service ticket deflection handler: searches ONLY `Visibility::Public` chunks
+/// in the requester's authorized GLPI entities (forces `is_technician = false`,
+/// `can_see_private = false` so internal/private docs can never leak).
+pub fn deflect_query(
+    query: &str,
+    caller_scope: &crate::acl::AccessScope,
+    rag: &InMemoryChunkStore,
+    top_k: usize,
+) -> Vec<DeflectionSuggestion> {
+    let public_only_scope = crate::acl::AccessScope {
+        user_id: caller_scope.user_id,
+        entities: caller_scope.entities.clone(),
+        groups: caller_scope.groups.clone(),
+        can_see_private: false,
+        is_technician: false,
+    };
+
+    let safe_query = redact_secrets(query);
+    rag.search(&safe_query, None, &public_only_scope, top_k)
+        .into_iter()
+        .map(|hit| DeflectionSuggestion {
+            source_id: hit.item.source_id,
+            title: hit.item.title,
+            url_or_path: hit.item.url_or_path,
+            excerpt: hit.item.chunk.text,
+            score: hit.score,
+        })
+        .collect()
 }
 
 /// Errors returned by [`JobPipeline::process`].
@@ -245,6 +287,22 @@ impl<S: DraftStore> JobPipeline<S> {
             PipelineMode::TechnicianDigest => {
                 "Produce a concise technician digest highlighting SLA risks and recurring incidents."
                     .to_owned()
+            }
+            PipelineMode::SelfServiceDeflect => {
+                let suggestions = deflect_query(&redacted_prompt, &envelope.caller_scope, &self.rag, 3);
+                let rag_sources = suggestions.iter().map(|s| s.url_or_path.clone()).collect();
+                let content = serde_json::to_string(&suggestions).unwrap_or_else(|_| "[]".to_owned());
+                return Ok(JobOutcome {
+                    job_id: envelope.job_id.clone(),
+                    mode,
+                    content,
+                    profile_used: "rag-only".to_owned(),
+                    rag_sources,
+                    tool_calls_executed: 0,
+                    pending_approvals: Vec::new(),
+                    cache_hit: false,
+                    estimated_tokens: 0,
+                });
             }
         };
 
@@ -862,5 +920,51 @@ mod tests {
         assert!(matches!(err, PipelineError::ToolLoopExceeded(5)));
 
         server.await.unwrap();
+    }
+
+    #[test]
+    fn self_service_deflect_returns_only_public_authorized_chunks() {
+        use crate::acl::Visibility;
+        use crate::rag::{ChunkStore, ChunkerConfig, SourceMetadata, chunk_text};
+
+        let mut store = InMemoryChunkStore::new();
+        let pub_kb = chunk_text(
+            "How to reset your VPN password via self-service portal",
+            &SourceMetadata {
+                source_id: "kb:public-vpn".to_owned(),
+                title: "VPN Self-Service Guide".to_owned(),
+                url_or_path: "/front/knowbaseitem.form.php?id=10".to_owned(),
+                entities_id: 1,
+                groups: HashSet::new(),
+                visibility: Visibility::Public,
+                content_hash: "p1".to_owned(),
+            },
+            &ChunkerConfig::default(),
+        )
+        .unwrap();
+        store.upsert_source("kb:public-vpn", pub_kb).unwrap();
+
+        let internal_runbook = chunk_text(
+            "Internal admin VPN password reset runbook for sysadmins",
+            &SourceMetadata {
+                source_id: "share:internal-vpn".to_owned(),
+                title: "Admin VPN Runbook".to_owned(),
+                url_or_path: "sharepoint://it/vpn-admin.md".to_owned(),
+                entities_id: 1,
+                groups: HashSet::new(),
+                visibility: Visibility::Internal,
+                content_hash: "i1".to_owned(),
+            },
+            &ChunkerConfig::default(),
+        )
+        .unwrap();
+        store
+            .upsert_source("share:internal-vpn", internal_runbook)
+            .unwrap();
+
+        // Even if caller_scope had technician/private flags, deflect_query forces public-only!
+        let suggestions = deflect_query("VPN password reset", &tech_scope(), &store, 5);
+        assert_eq!(suggestions.len(), 1);
+        assert_eq!(suggestions[0].source_id, "kb:public-vpn");
     }
 }

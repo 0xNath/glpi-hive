@@ -17,11 +17,15 @@ All notable changes to `glpi-hive` are documented in this file.
   - `connectors/sharepoint.rs`: read-only Microsoft Graph Delta API connector (`/sites/{site_id}/drives/{drive_id}/root/delta`) with Entra ID OAuth2 client-credentials token caching, `@odata.nextLink`/`@odata.deltaLink` pagination, deleted item pruning, and GLPI ACL mapping.
   - `tools_exec.rs`: live HTTP executors for Dynatrace (strictly read-only API v2 `GET` + Grail DQL) and n8n webhooks (optional Bearer + HMAC-SHA256 signature), invoked only after `ToolRegistry::authorize()` passes (including mandatory HITL `ApprovalToken` checks for `action` workflows), with bounded timeouts and response sizes.
   - `quota.rs`: per-entity and per-user daily FinOps request & token budget tracker (`QuotaTracker`) plus `(ticket_id, date_mod, audience)` `SummaryCache`.
-  - `pipeline.rs`: end-to-end `JobPipeline` orchestrating quota checks, secret redaction, ACL-filtered RAG retrieval, hybrid LLM routing (SSE streaming to `RealtimeBridge` for `shared_draft`), bounded tool-calling loop (hard cap: max 5 iterations per job), and summary caching.
+  - `pipeline.rs`: end-to-end `JobPipeline` orchestrating quota checks, secret redaction, ACL-filtered RAG retrieval, hybrid LLM routing (SSE streaming to `RealtimeBridge` for `shared_draft`), bounded tool-calling loop (hard cap: max 5 iterations per job), self-service `ticket.deflect` public-only deflection, and summary caching.
+  - `storm.rs`: rolling time-window per-entity ticket storm / major incident detector with automatic read-only Dynatrace problem correlation emitting structured `MajorIncidentAlert` payloads for `ai:alerts` / `glpi-realtime`.
+  - `triage.rs`: auto-triage suggestion engine combining ticket text + `glpi-documentaliste` OCR description and ACL-filtered RAG retrieval of similar resolved tickets.
+  - `kb_draft.rs`: redacted `KnowbaseItemDraft` generator scrubbing credentials and emails via `acl::redact_secrets()`.
 - **GLPI PHP plugin (`plugin/`)**:
   - `src/Config.php` + `front/config.php` (`Hooks::CONFIG_PAGE`, `Hooks::SECURED_CONFIGS`).
   - `src/Access.php` + `src/ProfileTab.php` (`plugin_hive` profile rights & authoritative GLPI session scope).
   - `src/MentionHook.php` (`@IA` detection + `glpi-documentaliste` `SensitiveContentDetector::redact()` integration with built-in fallback) and `JobQueue::fromConfig()`.
   - `src/SmartMail.php`: fail-open Valkey summary cache lookup (`ai:mail:summary:*`) with strict latency budget and async warming on miss for `QueuedNotification` / `ITEM_GET_DATA` hooks.
-  - `ajax/ask.php` (session/CSRF/rights-gated, fail-open non-blocking enqueue).
-  - PHP unit tests (`plugin/tests/{access,config,mention_hook,queue,smart_mail}_test.php`).
+  - `src/FinOps.php` + `front/finops.php`: FinOps & Adoption dashboard reading `ai:finops:snapshot` (per-entity/model token usage, estimated cost, draft acceptance rate, tool execution stats), fail-open.
+  - `ajax/ask.php` & `ajax/deflect.php`: session/CSRF/rights-gated, fail-open non-blocking endpoints (with `deflect.php` forcing public-only requester scope).
+  - PHP unit tests (`plugin/tests/{access,config,finops,mention_hook,queue,smart_mail}_test.php`).
