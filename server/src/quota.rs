@@ -50,12 +50,41 @@ pub struct UsageCounters {
     pub tokens: u64,
 }
 
-/// Tracks per-entity and per-user daily request and token budgets.
+/// Per-entity + model FinOps breakdown exported for the GLPI FinOps dashboard (`front/finops.php`).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct EntityModelStat {
+    pub entity_id: i64,
+    pub model: String,
+    pub requests: u32,
+    pub tokens: u64,
+    pub estimated_cost_usd: f64,
+}
+
+/// Aggregated FinOps & Adoption snapshot exported to Valkey (`ai:finops:snapshot`) for GLPI.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct FinOpsSnapshot {
+    pub day: u64,
+    pub entity_models: Vec<EntityModelStat>,
+    pub drafts_generated: u64,
+    pub drafts_accepted: u64,
+    pub draft_acceptance_rate: f64,
+    pub tool_calls_executed: u64,
+    pub tool_calls_pending_approval: u64,
+    pub tool_calls_denied: u64,
+}
+
+/// Tracks per-entity and per-user daily request and token budgets plus FinOps/adoption metrics.
 #[derive(Debug, Clone)]
 pub struct QuotaTracker {
     policy: QuotaPolicy,
     entity_usage: HashMap<(u64, i64), UsageCounters>,
     user_usage: HashMap<(u64, i64), UsageCounters>,
+    model_usage: HashMap<(u64, i64, String), (u32, u64, f64)>,
+    drafts_generated: u64,
+    drafts_accepted: u64,
+    tool_calls_executed: u64,
+    tool_calls_pending_approval: u64,
+    tool_calls_denied: u64,
 }
 
 impl QuotaTracker {
@@ -64,6 +93,12 @@ impl QuotaTracker {
             policy,
             entity_usage: HashMap::new(),
             user_usage: HashMap::new(),
+            model_usage: HashMap::new(),
+            drafts_generated: 0,
+            drafts_accepted: 0,
+            tool_calls_executed: 0,
+            tool_calls_pending_approval: 0,
+            tool_calls_denied: 0,
         }
     }
 
@@ -144,6 +179,81 @@ impl QuotaTracker {
             .get(&(day, user_id))
             .copied()
             .unwrap_or_default()
+    }
+
+    /// Record per-entity/model token usage and estimated USD cost (0.0 for local on-prem models).
+    pub fn record_model_usage(
+        &mut self,
+        day: u64,
+        entity_id: i64,
+        model: &str,
+        tokens: u64,
+        cost_per_1k_tokens_usd: f64,
+    ) {
+        let entry = self
+            .model_usage
+            .entry((day, entity_id, model.to_owned()))
+            .or_insert((0, 0, 0.0));
+        entry.0 = entry.0.saturating_add(1);
+        entry.1 = entry.1.saturating_add(tokens);
+        entry.2 += (tokens as f64 / 1000.0) * cost_per_1k_tokens_usd.max(0.0);
+    }
+
+    /// Track shared draft generation vs technician acceptance ("Take over").
+    pub fn record_draft_outcome(&mut self, accepted: bool) {
+        self.drafts_generated = self.drafts_generated.saturating_add(1);
+        if accepted {
+            self.drafts_accepted = self.drafts_accepted.saturating_add(1);
+        }
+    }
+
+    /// Track operational tool call outcomes for adoption & security reporting.
+    pub fn record_tool_outcome(&mut self, executed: u64, pending_approval: u64, denied: u64) {
+        self.tool_calls_executed = self.tool_calls_executed.saturating_add(executed);
+        self.tool_calls_pending_approval = self
+            .tool_calls_pending_approval
+            .saturating_add(pending_approval);
+        self.tool_calls_denied = self.tool_calls_denied.saturating_add(denied);
+    }
+
+    /// Export a FinOps & Adoption snapshot for `day` (serialized to `ai:finops:snapshot`).
+    pub fn export_finops_snapshot(&self, day: u64) -> FinOpsSnapshot {
+        let mut entity_models: Vec<EntityModelStat> = self
+            .model_usage
+            .iter()
+            .filter(|((d, _, _), _)| *d == day)
+            .map(
+                |((_, entity_id, model), (requests, tokens, cost))| EntityModelStat {
+                    entity_id: *entity_id,
+                    model: model.clone(),
+                    requests: *requests,
+                    tokens: *tokens,
+                    estimated_cost_usd: (*cost * 10_000.0).round() / 10_000.0,
+                },
+            )
+            .collect();
+        entity_models.sort_by(|a, b| {
+            a.entity_id
+                .cmp(&b.entity_id)
+                .then_with(|| a.model.cmp(&b.model))
+        });
+
+        let rate = if self.drafts_generated == 0 {
+            0.0
+        } else {
+            self.drafts_accepted as f64 / self.drafts_generated as f64
+        };
+
+        FinOpsSnapshot {
+            day,
+            entity_models,
+            drafts_generated: self.drafts_generated,
+            drafts_accepted: self.drafts_accepted,
+            draft_acceptance_rate: (rate * 1000.0).round() / 1000.0,
+            tool_calls_executed: self.tool_calls_executed,
+            tool_calls_pending_approval: self.tool_calls_pending_approval,
+            tool_calls_denied: self.tool_calls_denied,
+        }
     }
 }
 
@@ -281,5 +391,26 @@ mod tests {
             audience: "requester".to_owned(),
         };
         assert_eq!(cache.get(&k2), None);
+    }
+
+    #[test]
+    fn exports_finops_snapshot_with_costs_draft_rate_and_tool_stats() {
+        let mut tracker = QuotaTracker::new(QuotaPolicy::default());
+        tracker.record_model_usage(10, 1, "mistral:7b", 4000, 0.0);
+        tracker.record_model_usage(10, 1, "mistral-large-latest", 2000, 0.004);
+        tracker.record_draft_outcome(true);
+        tracker.record_draft_outcome(true);
+        tracker.record_draft_outcome(false);
+        tracker.record_tool_outcome(5, 2, 1);
+
+        let snap = tracker.export_finops_snapshot(10);
+        assert_eq!(snap.day, 10);
+        assert_eq!(snap.entity_models.len(), 2);
+        assert_eq!(snap.drafts_generated, 3);
+        assert_eq!(snap.drafts_accepted, 2);
+        assert!((snap.draft_acceptance_rate - 0.667).abs() < 0.001);
+        assert_eq!(snap.tool_calls_executed, 5);
+        assert_eq!(snap.tool_calls_pending_approval, 2);
+        assert_eq!(snap.tool_calls_denied, 1);
     }
 }
