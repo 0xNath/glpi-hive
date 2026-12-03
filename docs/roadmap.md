@@ -78,15 +78,24 @@ Goal: recipient-aware mail enrichment and proactive digests, strictly fail-open.
 
 ---
 
-## Milestone 5 — SharePoint Online Connector & Production Hardening
+## Milestone 5 — SharePoint Online, Operational Tools (n8n & Dynatrace) & Hardening
 
-Goal: Microsoft 365 document sync and production operations tooling.
+Goal: Microsoft 365 document sync, approval-gated operational tools, and production
+operations tooling.
 
 - **M5.1 — SharePoint Online connector**: read-only Entra ID app (Microsoft Graph API),
   Graph Delta API incremental sync, and site/library permission mapping to GLPI entities
   and groups.
-- **M5.2 — Observability & audit trail**: Prometheus metrics (latency, token usage,
-  routing decisions, fail-open counts), structured audit logs of RAG sources used per
-  answer.
-- **M5.3 — Packaging, upgrade tests & e2e matrix**: GLPI 11 & 12 disposable e2e tests,
+- **M5.2 — Dynatrace read-only observability tools**: wire HTTP clients for API v2
+  (`/problems`, `/entities`, `/metrics/query`) and Grail DQL logs/traces into
+  `glpi_hive.tools`, correlating active incidents/latency/errors during ticket
+  troubleshooting.
+- **M5.3 — n8n allowlist & GLPI HITL approval workflow**: admin UI for allowlisted n8n
+  workflows (webhook / MCP trigger, JSON schema, entity/profile scope, `read_only` vs
+  `action`), GLPI approval widget minting bound `ApprovalToken`s, and automatic ticket
+  audit logging.
+- **M5.4 — Observability & audit trail**: Prometheus metrics (latency, token usage,
+  routing decisions, tool invocations, fail-open counts), structured audit logs of RAG
+  sources and tools used per answer.
+- **M5.5 — Packaging, upgrade tests & e2e matrix**: GLPI 11 & 12 disposable e2e tests,
   release packaging, and administrator runbooks.

@@ -39,7 +39,18 @@ AI assistant, enterprise document RAG, and intelligent mail notifications for **
 2. **SharePoint Online** — read-only Microsoft Graph API (Entra ID app) with Graph Delta
    API incremental sync and site/library permission mapping to GLPI entities and groups.
 
-### 5. Ecosystem Integrations (Optional, Fail-Open)
+### 5. Operational Tool Integrations (Allowlisted & Approval-Gated)
+- **n8n workflows**: explicit allowlist registry of webhook or MCP-triggered workflows
+  with JSON parameter schemas, GLPI entity/profile scope, and risk levels
+  (`read_only` diagnostics vs `action` remediation/dev). Every `action` workflow
+  requires explicit Human-in-the-Loop approval in GLPI before execution and writes a
+  full audit trail on the ticket.
+- **Dynatrace (read-only observability)**: API v2 (`/problems`, `/entities`,
+  `/metrics/query`) and Grail DQL logs/traces via a scoped read-only API token so the
+  assistant can correlate active problems, latency spikes, and error traces directly
+  with open tickets.
+
+### 6. Ecosystem Integrations (Optional, Fail-Open)
 - **`glpi-realtime`**: dedicated restricted Valkey ACL user `rt-ai` (`rt:d:*`, `rt:dc`,
   `ai:*` only — never `rt:s:*` or `rt:g:*`) streams tokens through `glpi-realtime`'s
   Rust WebSocket server to authorized room subscribers.

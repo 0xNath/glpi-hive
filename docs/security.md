@@ -80,7 +80,30 @@ See [deploy/examples/valkey-rt-ai.acl](../deploy/examples/valkey-rt-ai.acl).
 - Intelligent email notifications fall back immediately to standard GLPI emails if the
   worker or LLM is slow or down.
 
-## 7. Secrets Handling
+## 7. Operational Tool Calling (`n8n` & `Dynatrace`)
+
+LLM tool-calling is restricted by a strict allowlist (`worker/src/glpi_hive/tools.py`)
+enforced in code — never by prompt instructions:
+
+- **Explicit allowlist**: only administrator-registered tools are exposed to the model
+  or callable by the worker. Unknown tool names are rejected and audited.
+- **GLPI entity & profile scoping**: each tool declares `allowed_entities` and
+  `allowed_profiles`. Requesters cannot invoke operational tools; technicians only see
+  and execute tools permitted for their GLPI entity and profile.
+- **Strict parameter validation**: arguments are validated against the tool's JSON
+  Schema (`required`, `additionalProperties: false`) before dispatch.
+- **Human-in-the-Loop (HITL) approval for `n8n` `action` workflows**:
+  - `read_only` diagnostic workflows may run automatically for authorized technicians.
+  - `action` workflows (remediation, restarts, dev/provisioning actions) **always** pause
+    with `pending_approval` until a technician explicitly approves the exact
+    `(ticket_id, tool_name, sha256(canonical_args))` in GLPI.
+  - Every tool invocation (executed, pending approval, or denied) writes an audit record
+    attached to the ticket.
+- **Dynatrace least privilege**: Dynatrace tools are enforced as `read_only` in code
+  (API v2 `/problems`, `/entities`, `/metrics/query` and Grail DQL logs/traces) and must
+  use a scoped read-only API token.
+
+## 8. Secrets Handling
 
 - API keys and Valkey passwords stored in GLPI configuration MUST be registered in
   `Hooks::SECURED_CONFIGS` so GLPI encrypts them with its master key and rotates them on

@@ -22,6 +22,7 @@ inference and document indexing (Python), connected by a Valkey job queue.
 |   - ACL filter (entities_id, groups, visibility) BEFORE LLM       |
 |   - Hybrid LLM router (on-prem Ollama/vLLM + cloud OpenAI/Mistral)|
 |   - Document connectors (File shares, SharePoint Online)          |
+|   - Tool-calling / MCP layer (n8n allowlist + Dynatrace RO)       |
 |   - Optional glpi-realtime draft streaming (rt-ai ACL)            |
 +-------------------------------+-----------------------------------+
                                 |
@@ -60,6 +61,16 @@ inference and document indexing (Python), connected by a Valkey job queue.
 - **`queue.py`**: consumes jobs from `ai:queue:*`, dispatches handlers, writes results
   back to GLPI (or streams tokens to `glpi-realtime`), and records dead-letter entries on
   unrecoverable failure.
+- **`tools.py`**: unified OpenAI tool-calling / MCP-ready registry with strict
+  allowlisting, JSON schema validation, GLPI entity/profile scoping, and Human-in-the-Loop
+  approval gating:
+  - **n8n**: allowlisted workflows (webhook or MCP trigger) tagged as `read_only`
+    (diagnostics/troubleshooting) or `action` (remediation/dev). `action` calls return
+    `pending_approval` until a technician explicitly approves the exact tool + argument
+    hash in GLPI, and every call emits a ticket audit record.
+  - **Dynatrace**: strictly `read_only` observability tools over API v2 (`/problems`,
+    `/entities`, `/metrics/query`) and Grail DQL (logs/traces) using a scoped read-only
+    API token to correlate active problems and telemetry with tickets.
 
 ## Three Timeline Modes
 
