@@ -279,10 +279,7 @@ impl ToolRegistry {
         if !spec.allowed_entities.is_empty() && spec.allowed_entities.is_disjoint(&scope.entities) {
             return false;
         }
-        if !spec.allowed_profiles.is_empty() && spec.allowed_profiles.is_disjoint(caller_profiles) {
-            return false;
-        }
-        true
+        spec.allowed_profiles.is_empty() || !spec.allowed_profiles.is_disjoint(caller_profiles)
     }
 
     fn validate_arguments(spec: &ToolSpec, arguments: &Value) -> Result<(), ToolError> {
