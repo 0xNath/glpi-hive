@@ -87,11 +87,7 @@ pub fn is_chunk_allowed(chunk: &DocumentChunk, scope: &AccessScope) -> bool {
     }
 
     // If the chunk is scoped to specific GLPI groups, caller must belong to at least one.
-    if !chunk.groups.is_empty() && chunk.groups.is_disjoint(&scope.groups) {
-        return false;
-    }
-
-    true
+    chunk.groups.is_empty() || !chunk.groups.is_disjoint(&scope.groups)
 }
 
 /// Filter candidate RAG chunks strictly BEFORE passing any text to an LLM.
@@ -114,12 +110,8 @@ pub fn must_route_locally(
     if policy.local_only_entities.contains(&entity_id) {
         return true;
     }
-    if policy.force_local_for_restricted
+    policy.force_local_for_restricted
         && (sensitivity == Sensitivity::Restricted || is_private_ticket)
-    {
-        return true;
-    }
-    false
 }
 
 /// Built-in secret redaction helper applied before RAG indexing or LLM submission
