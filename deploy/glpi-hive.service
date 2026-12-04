@@ -1,0 +1,56 @@
+# Hardened systemd unit for the glpi-hive async AI server.
+#
+# Installation:
+#   1. Copy the release binary to /usr/local/bin/glpi-hive (0755, root:root).
+#   2. Copy deploy/config.example.toml to /etc/glpi-hive/config.toml (0640).
+#   3. Create /etc/glpi-hive/env (0600, root:root) with secrets:
+#        GLPI_HIVE_VALKEY__PASSWORD=<rt-ai-password>
+#   4. Copy this unit to /etc/systemd/system/glpi-hive.service and run:
+#        systemctl daemon-reload && systemctl enable --now glpi-hive.service
+#
+# Never store cleartext secrets directly in this unit file.
+
+[Unit]
+Description=glpi-hive async AI server for GLPI 11 and 12
+Documentation=https://github.com/0xNath/glpi-hive/blob/master/docs/deployment.md
+After=network-online.target valkey.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+DynamicUser=yes
+ConfigurationDirectory=glpi-hive
+StateDirectory=glpi-hive
+RuntimeDirectory=glpi-hive
+EnvironmentFile=-/etc/glpi-hive/env
+ExecStartPre=/usr/local/bin/glpi-hive --config /etc/glpi-hive/config.toml --check
+ExecStart=/usr/local/bin/glpi-hive --config /etc/glpi-hive/config.toml
+Restart=on-failure
+RestartSec=5s
+TimeoutStopSec=30s
+
+# Filesystem & privilege hardening
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+MemoryDenyWriteExecute=yes
+LockPersonality=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+SystemCallArchitectures=native
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

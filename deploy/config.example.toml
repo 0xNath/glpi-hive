@@ -1,0 +1,128 @@
+# Example production configuration for glpi-hive (`glpi-hive --config /etc/glpi-hive/config.toml`).
+#
+# Every key can be overridden via environment variables prefixed with `GLPI_HIVE_`
+# using double underscores for nesting, e.g.:
+#   GLPI_HIVE_VALKEY__URL="rediss://valkey.internal:6380/6"
+#   GLPI_HIVE_VALKEY__PASSWORD="<secret>"
+#
+# Validate this file before starting the service:
+#   glpi-hive --config /etc/glpi-hive/config.toml --check
+#
+# Never commit real passwords or API tokens into version control.
+
+[valkey]
+# Use `rediss://` (TLS) over networks or `redis-unix:///run/valkey/valkey.sock?db=6` on localhost.
+url = "redis://127.0.0.1:6379/6"
+# Dedicated least-privilege ACL user (see deploy/examples/valkey-rt-ai.acl).
+username = "rt-ai"
+# Supply password via GLPI_HIVE_VALKEY__PASSWORD in /etc/glpi-hive/env (mode 0600).
+queue_key = "ai:jobs"
+dead_letter_key = "ai:jobs:dead"
+brpop_timeout_secs = 5
+
+# ---------------------------------------------------------------------------
+# LLM Profiles (OpenAI-compatible /v1/chat/completions & /v1/embeddings)
+# ---------------------------------------------------------------------------
+
+[llm.profiles.local_chat]
+name = "local_chat"
+base_url = "http://127.0.0.1:11434/v1"
+model = "mistral:7b"
+is_local = true
+timeout_secs = 60
+
+[llm.profiles.local_embed]
+name = "local_embed"
+base_url = "http://127.0.0.1:11434/v1"
+model = "nomic-embed-text"
+is_local = true
+timeout_secs = 30
+
+# Optional cloud profile for hybrid routing (non-sensitive entities only).
+# Set the API key via environment variable rather than cleartext TOML:
+#   GLPI_HIVE_LLM__PROFILES__CLOUD_CHAT__API_KEY="<secret>"
+#
+# [llm.profiles.cloud_chat]
+# name = "cloud_chat"
+# base_url = "https://api.mistral.ai/v1"
+# model = "mistral-small-latest"
+# is_local = false
+# timeout_secs = 45
+
+# ---------------------------------------------------------------------------
+# Hybrid Routing & Data Sovereignty Policy
+# ---------------------------------------------------------------------------
+
+[routing]
+default_chat_profile = "local_chat"
+default_embedding_profile = "local_embed"
+# Keep embeddings strictly on-premise so internal documents never leave your network.
+force_local_for_embeddings = true
+# Force private/restricted tickets and sensitive content to local models.
+force_local_for_restricted = true
+# GLPI entity IDs restricted to sovereign/local models only (fail closed if local is down).
+local_only_entities = []
+
+# ---------------------------------------------------------------------------
+# Optional glpi-realtime Shared Draft Bridge (Fail-Open)
+# ---------------------------------------------------------------------------
+
+[realtime]
+# Enable when glpi-realtime v2 shares the same Valkey instance with the `rt-ai` ACL user.
+enabled = false
+draft_ttl_secs = 1800
+bot_user_id = 0
+bot_name = "Hive AI"
+
+# ---------------------------------------------------------------------------
+# Optional Operational Tools (Allowlisted n8n + Read-Only Dynatrace)
+# ---------------------------------------------------------------------------
+
+[tools]
+# [[tools.n8n_allowlist]]
+# name = "check_ad_lockout"
+# description = "Read-only Active Directory account lockout status check"
+# endpoint = "https://n8n.internal/webhook/ad-lockout-check"
+# risk = "read_only"   # "read_only" or "action" (action requires HITL approval)
+# use_mcp = false
+# allowed_entities = [0]
+# allowed_profiles = ["Technician", "Super-Admin"]
+
+# [tools.dynatrace]
+# base_url = "https://tenant.live.dynatrace.com"
+# # Supply token via GLPI_HIVE_TOOLS__DYNATRACE__API_TOKEN
+# read_only = true     # Enforced invariant: write operations are forbidden
+# allowed_entities = [0]
+# allowed_profiles = ["Technician", "Super-Admin"]
+
+# ---------------------------------------------------------------------------
+# Optional Enterprise Document Connectors (ACL-Filtered RAG)
+# ---------------------------------------------------------------------------
+
+[connectors]
+# [[connectors.file_shares]]
+# name = "it-runbooks"
+# root_path = "/srv/docs/runbooks"
+# entities_id = 0
+# groups = []
+# visibility = "internal"
+# max_file_bytes = 2097152
+
+# [[connectors.sharepoint]]
+# name = "corp-kb"
+# tenant_id = "00000000-0000-0000-0000-000000000000"
+# client_id = "00000000-0000-0000-0000-000000000000"
+# # Supply client_secret via environment variable
+# site_id = "contoso.sharepoint.com,..."
+# drive_id = "b!..."
+# entities_id = 0
+# groups = []
+# visibility = "internal"
+
+# ---------------------------------------------------------------------------
+# Structured Logging
+# ---------------------------------------------------------------------------
+
+[logging]
+level = "info"
+json = true

@@ -1,0 +1,35 @@
+# Hardened multi-stage Containerfile for glpi-hive (Rust async AI server).
+#
+# Build from the repository root:
+#   podman build -f server/Containerfile -t glpi-hive:local server/
+#
+# Runtime characteristics:
+#   - Distroless non-root image (UID/GID 65532, no shell, no package manager)
+#   - Read-only root filesystem compatible (--read-only)
+#   - Exposes non-privileged port 8082 (Prometheus /metrics & /healthz)
+
+FROM docker.io/library/rust:1.99.1-slim-bookworm AS builder
+
+WORKDIR /build
+
+# Copy manifests first to leverage layer caching for dependencies.
+COPY Cargo.toml Cargo.lock ./
+COPY src ./src
+
+RUN cargo build --release --locked --bin glpi-hive \
+    && strip /build/target/release/glpi-hive
+
+FROM gcr.io/distroless/cc-debian12:nonroot
+
+LABEL org.opencontainers.image.title="glpi-hive" \
+      org.opencontainers.image.description="Async AI server, ACL-filtered RAG worker, and tool-calling gateway for GLPI 11 and 12" \
+      org.opencontainers.image.source="https://github.com/0xNath/glpi-hive" \
+      org.opencontainers.image.licenses="GPL-3.0-or-later"
+
+COPY --from=builder --chown=65532:65532 /build/target/release/glpi-hive /usr/local/bin/glpi-hive
+
+USER 65532:65532
+
+EXPOSE 8082
+
+ENTRYPOINT ["/usr/local/bin/glpi-hive"]

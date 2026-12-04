@@ -1,0 +1,9 @@
+.git
+.env
+.env.*
+target/
+tests/
+*.log
+*.swp
+*.swo
+.DS_Store

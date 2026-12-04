@@ -1,0 +1,14 @@
+.git
+.github
+.gitignore
+.env
+.env.*
+target/
+server/target/
+docs/
+plugin/
+deploy/
+*.log
+*.swp
+*.swo
+.DS_Store

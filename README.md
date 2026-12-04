@@ -117,6 +117,7 @@ AI assistant, enterprise document RAG, and intelligent mail notifications for **
 ## Documentation
 
 - [Architecture](docs/architecture.md)
+- [Production Deployment Guide](docs/deployment.md)
 - [Security & Trust Model](docs/security.md)
 - [Integrations & Credentials Guide](docs/integrations.md)
 - [Roadmap](docs/roadmap.md)
