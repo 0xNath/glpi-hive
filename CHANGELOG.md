@@ -4,6 +4,24 @@ All notable changes to `glpi-hive` are documented in this file.
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-04
+
+### Added
+- **Production Packaging & Release Automation**:
+  - Multi-stage rootless `Containerfile` (Rust builder + distroless/minimal runtime) and hardened `deploy/glpi-hive.service` systemd unit with strict sandboxing (`ProtectSystem=strict`, `NoNewPrivileges=yes`, `PrivateTmp=yes`, `MemoryDenyWriteExecute=yes`, capability drops).
+  - Automated `.github/workflows/release.yml` building `x86_64` and `aarch64` server tarballs, the GLPI plugin archive, `SHA256SUMS`, and GitHub Releases on `v*` tags.
+  - Static `security-and-csp` CI gate in `.github/workflows/ci.yml` enforcing PHP/JS syntax checks, strict-CSP compliance (zero inline scripts/styles/handlers), dangerous-sink blocking, and GLPI 12 hook/asset-path compliance.
+- **Default Super-Admin Rights & Documentation**:
+  - Grant default Super-Admin profile rights on plugin installation and added live GLPI 12 screenshots and deployment guide.
+
+### Fixed
+- **Transparent `GLPIKey::decrypt()` for `Hooks::SECURED_CONFIGS` (`plugin/src/Config.php`)**:
+  - `Config::all()` now transparently decrypts keys declared in `Config::SECURED_KEYS` (`valkey_password`) via `\GLPIKey::decrypt()` when stored encrypted at rest by GLPI, while falling back safely to plaintext for legacy/test values.
+  - Confirmed `plugin/front/config.php` never echoes decrypted secrets into HTML inputs and preserves existing stored secrets on blank form submission; added regression tests in `plugin/tests/config_test.php`.
+- **GLPI 12 Asset Paths (`plugin/setup.php`)**:
+  - Fixed `ADD_CSS` and `ADD_JAVASCRIPT` hook registrations to use `public/`-relative paths (`css/hive.css`, `js/hive-copilot.js`) required by GLPI 12.
+- Synchronized `plugin/setup.php` (`PLUGIN_HIVE_VERSION`) and `server/Cargo.toml` to `0.3.1`.
+
 ## [0.3.0] - 2026-12-04
 
 ### Added

@@ -15,7 +15,7 @@ declare(strict_types=1);
 
 use Glpi\Plugin\Hooks;
 
-define('PLUGIN_HIVE_VERSION', '0.2.0');
+define('PLUGIN_HIVE_VERSION', '0.3.1');
 define('PLUGIN_HIVE_MIN_GLPI', '11.0.0');
 define('PLUGIN_HIVE_MAX_GLPI', '12.0.99');
 
