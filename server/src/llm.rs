@@ -226,7 +226,7 @@ impl Default for OpenAiCompatClient {
 impl OpenAiCompatClient {
     pub fn new() -> Self {
         let http = Client::builder()
-            .user_agent("glpi-hive/0.1")
+            .user_agent("glpi-hive/0.3")
             .build()
             .expect("build reqwest client");
         Self { http }

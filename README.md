@@ -49,12 +49,29 @@ AI assistant, enterprise document RAG, and intelligent mail notifications for **
 - **Always fail-open**: if the server or LLM is slow or unavailable, GLPI sends its
   standard notification without delay.
 
-### 3. Hybrid LLM Support
+### 3. Hybrid LLM Support, Sovereign-Safe Circuit Breaker & ACL Prompt Cache (`v0.3.0`)
 - Single OpenAI-compatible HTTP/SSE interface (`/v1/chat/completions`, `/v1/embeddings`).
 - Run **on-premise models** (Ollama, vLLM, llama.cpp) and **cloud APIs** (Mistral,
   Azure OpenAI, OpenAI) simultaneously.
 - Route requests by **entity** and **sensitivity** (e.g., force embeddings and private
   or sensitive tickets to local models).
+- **Sovereign-safe provider circuit breaker (`server/src/circuit_breaker.rs`)**: tracks
+  consecutive upstream failures (`Closed` -> `Open` -> `HalfOpen`) with configurable
+  cooldown. On an `Open` local circuit, routes to a configured cloud fallback *only* when
+  `sovereign_only = false`; when `sovereign_only = true`, fails closed cleanly instead of
+  leaking data to cloud providers.
+- **ACL-scoped bounded LRU + TTL prompt cache (`server/src/cache.rs`)**: keyed strictly
+  by `SHA-256(acl_fingerprint || sovereign_only || model || system_prompt_hash || normalized_user_prompt)`
+  with explicit `bypass_cache` support so callers with different GLPI entities, groups, or
+  profile rights never share cached responses.
+- **Hybrid BM25 + cosine Reciprocal Rank Fusion retriever (`server/src/rag_ranker.rs`)**:
+  pure-Rust BM25 + cosine RRF (`1 / (k + rank)`) applied strictly after ACL pre-filtering,
+  returning deterministic top-K citations tagged by source (`kb`, `smb`, `sharepoint`).
+- **Prometheus `/metrics` exposition (`server/src/metrics.rs`)**: exposes
+  `hive_requests_total{provider,status}`, `hive_cache_hits_total`,
+  `hive_cache_misses_total`, `hive_secrets_redacted_total`,
+  `hive_hitl_approvals_total{decision}`, `hive_circuit_breaker_state{provider}`, and
+  `hive_request_duration_seconds` latency histogram buckets.
 
 ### 4. Enterprise Document Connectors
 1. **File shares (local / NFS / SMB)** — incremental hash/mtime indexing for PDF, DOCX,

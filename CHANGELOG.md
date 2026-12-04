@@ -4,6 +4,24 @@ All notable changes to `glpi-hive` are documented in this file.
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-04
+
+### Added
+- **ACL-Scoped Bounded LRU + TTL Prompt Cache (`server/src/cache.rs`)**:
+  - Partitioned strictly by cryptographic `SHA-256(acl_fingerprint || sovereign_only || model || system_prompt_hash || normalized_user_prompt)` where `acl_fingerprint` hashes the caller's normalized GLPI `user_id`, sorted `entity_ids`, sorted `group_ids`, sorted `profile_rights`, `can_see_private`, `is_technician`, and `sovereign_only` flag (zero cross-ACL cache leakage).
+  - Supports bounded LRU eviction, deterministic TTL expiration, explicit `bypass_cache`, and runtime hit/miss/eviction/expiration/bypass counters.
+- **Hybrid BM25 + Cosine Reciprocal Rank Fusion (RRF) Retriever (`server/src/rag_ranker.rs`)**:
+  - Pure-Rust BM25 lexical scorer and cosine vector similarity combiner using Reciprocal Rank Fusion (`1 / (k + rank)`), applied strictly after GLPI ACL pre-filtering (`AccessScope` + optional `required_profile_rights`) so unauthorized documents never leak directly or via IDF statistics.
+  - Returns deterministic top-K `RankedCitation` results preserving source metadata (`kb`, `smb`, `sharepoint`).
+- **Sovereign-Safe Provider Circuit Breaker (`server/src/circuit_breaker.rs`)**:
+  - Tracks consecutive upstream errors per LLM backend (`Closed` -> `Open` -> `HalfOpen`) with configurable failure threshold, cooldown, and bounded probe recovery.
+  - Enforces the **Sovereign Lock**: when `sovereign_only = true` and the local Ollama/vLLM circuit is `Open`, fails closed cleanly with `CircuitBreakerError::SovereignFailClosed` instead of failing over to any external cloud LLM; routes to configured cloud fallback only when `sovereign_only = false`.
+- **Prometheus `/metrics` Exposition (`server/src/metrics.rs`)**:
+  - Exposes `hive_requests_total{provider,status}`, `hive_cache_hits_total`, `hive_cache_misses_total`, `hive_secrets_redacted_total`, `hive_hitl_approvals_total{decision}`, `hive_circuit_breaker_state{provider}`, and `hive_request_duration_seconds` latency histogram buckets (`_bucket`, `_sum`, `_count`) over a lightweight async HTTP `/metrics` (and `/healthz`) server.
+- **Rust Integration Tests (`server/tests/v030_integration.rs`)**:
+  - End-to-end tests covering cross-ACL cache isolation, hybrid BM25+cosine RRF retrieval across `kb`/`smb`/`sharepoint` after ACL pre-filtering, sovereign-lock fail-closed circuit breaker behavior, and live Prometheus `/metrics` scraping.
+- Bumped `server/Cargo.toml` crate version to `0.3.0`.
+
 ## [0.2.0] - 2026-12-04
 
 ### Added

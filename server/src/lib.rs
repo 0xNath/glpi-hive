@@ -15,14 +15,18 @@
 #![forbid(unsafe_code)]
 
 pub mod acl;
+pub mod cache;
+pub mod circuit_breaker;
 pub mod config;
 pub mod connectors;
 pub mod kb_draft;
 pub mod llm;
+pub mod metrics;
 pub mod pipeline;
 pub mod queue;
 pub mod quota;
 pub mod rag;
+pub mod rag_ranker;
 pub mod realtime_bridge;
 pub mod storm;
 pub mod tools;
