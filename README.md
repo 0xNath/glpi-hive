@@ -16,6 +16,14 @@ AI assistant, enterprise document RAG, and intelligent mail notifications for **
   RAG retrieval, allowlisted & HITL-gated operational tools (`n8n` + read-only
   `Dynatrace`), and optional streaming into `glpi-realtime`.
 
+## Screenshots (GLPI 12)
+
+| Native Tabler AI Copilot (`front/copilot.php`) | FinOps & AI Governance (`front/finops.php`) |
+|---|---|
+| ![GLPI 12 Hive AI Copilot panel with quick actions and local LLM routing](docs/img/copilot.png) | ![GLPI 12 Hive FinOps and AI Governance dashboard](docs/img/finops.png) |
+
+![GLPI 12 Hive plugin configuration](docs/img/config.png)
+
 ## Key Features
 
 ### 1. Three Ticket Timeline Modes & Native Tabler Copilot (`v0.2.0`)

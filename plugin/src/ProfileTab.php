@@ -42,6 +42,24 @@ final class ProfileTab
 
         try {
             \ProfileRight::addProfileRights([Access::RIGHTNAME]);
+            global $DB;
+            if (isset($DB) && is_object($DB) && method_exists($DB, 'request')) {
+                $superAdmins = $DB->request([
+                    'SELECT' => ['profiles_id'],
+                    'FROM'   => 'glpi_profilerights',
+                    'WHERE'  => [
+                        'name'   => 'config',
+                        'rights' => ['&', 2],
+                    ],
+                ]);
+                $defaultRights = Access::RIGHT_USE_COPILOT | Access::RIGHT_APPROVE_ACTION;
+                foreach ($superAdmins as $row) {
+                    $pid = (int) ($row['profiles_id'] ?? 0);
+                    if ($pid > 0) {
+                        \ProfileRight::updateProfileRights($pid, [Access::RIGHTNAME => $defaultRights]);
+                    }
+                }
+            }
         } catch (\Throwable $e) {
             error_log('[glpi-hive] ProfileTab::installDefaults failed open: ' . $e->getMessage());
         }
