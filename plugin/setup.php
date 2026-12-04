@@ -98,12 +98,12 @@ function plugin_init_hive(): void
         }
         if (defined(Hooks::class . '::ADD_CSS')) {
             $PLUGIN_HOOKS[constant(Hooks::class . '::ADD_CSS')]['hive'] = [
-                'public/css/hive.css',
+                'css/hive.css',
             ];
         }
         if (defined(Hooks::class . '::ADD_JAVASCRIPT')) {
             $PLUGIN_HOOKS[constant(Hooks::class . '::ADD_JAVASCRIPT')]['hive'] = [
-                'public/js/hive-copilot.js',
+                'js/hive-copilot.js',
             ];
         }
     } catch (\Throwable $e) {

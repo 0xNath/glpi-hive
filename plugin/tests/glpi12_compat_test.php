@@ -15,6 +15,8 @@ namespace Glpi\Plugin {
             public const SECURED_CONFIGS = 'secured_configs';
             public const CONFIG_PAGE     = 'config_page';
             public const ITEM_ADD        = 'item_add';
+            public const ADD_CSS         = 'add_css';
+            public const ADD_JAVASCRIPT  = 'add_javascript';
         }
     }
 }
@@ -40,6 +42,14 @@ namespace {
     }
     if (!isset($PLUGIN_HOOKS['item_add']['hive']['ITILFollowup'])) {
         fwrite(STDERR, "FAIL: item_add hook not registered on GLPI 12\n");
+        exit(1);
+    }
+    if (($PLUGIN_HOOKS['add_css']['hive'] ?? null) !== ['css/hive.css']) {
+        fwrite(STDERR, "FAIL: add_css must use public/-relative path 'css/hive.css', got " . var_export($PLUGIN_HOOKS['add_css']['hive'] ?? null, true) . "\n");
+        exit(1);
+    }
+    if (($PLUGIN_HOOKS['add_javascript']['hive'] ?? null) !== ['js/hive-copilot.js']) {
+        fwrite(STDERR, "FAIL: add_javascript must use public/-relative path 'js/hive-copilot.js', got " . var_export($PLUGIN_HOOKS['add_javascript']['hive'] ?? null, true) . "\n");
         exit(1);
     }
 

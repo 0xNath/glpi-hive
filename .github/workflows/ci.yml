@@ -57,3 +57,98 @@ jobs:
           for t in plugin/tests/*_test.php; do
             php "$t"
           done
+
+  security-and-csp:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
+        with:
+          php-version: "8.4"
+
+      - name: PHP syntax lint (all plugin PHP files)
+        run: |
+          set -euo pipefail
+          while IFS= read -r -d '' f; do
+            php -l "$f"
+          done < <(find plugin -type f -name '*.php' -print0)
+
+      - name: JavaScript syntax lint (node --check)
+        run: |
+          set -euo pipefail
+          while IFS= read -r -d '' f; do
+            node --check "$f"
+          done < <(find plugin -type f -name '*.js' -print0)
+
+      - name: Static security, strict-CSP & GLPI 12 compliance gate
+        run: |
+          python3 - <<'PY'
+          import os, re, sys
+
+          errors = []
+
+          def strip_js_comments(src: str) -> str:
+              src = re.sub(r'/\*[\s\S]*?\*/', '', src)
+              src = re.sub(r'(^|[^:])//[^\n]*', r'\1', src)
+              return src
+
+          def strip_php_comments(src: str) -> str:
+              src = re.sub(r'/\*[\s\S]*?\*/', '', src)
+              src = re.sub(r'(^|\s)//[^\n]*', r'\1', src)
+              return src
+
+          js_xss = re.compile(r'\b(innerHTML|outerHTML)\b|document\.write\s*\(')
+          dangerous_php = re.compile(
+              r'\b(eval|unserialize|shell_exec|exec|passthru|system|popen|proc_open)\s*\(',
+              re.IGNORECASE,
+          )
+          inline_script = re.compile(r'<script(?![^>]*\bsrc\s*=)[^>]*>', re.IGNORECASE)
+          inline_style_tag = re.compile(r'<style\b', re.IGNORECASE)
+          inline_style_attr = re.compile(r'\bstyle\s*=\s*["\']', re.IGNORECASE)
+          inline_event_attr = re.compile(r'\bon[a-z]+\s*=\s*["\']', re.IGNORECASE)
+
+          for root, _, files in os.walk('plugin'):
+              rel_root = os.path.relpath(root, 'plugin')
+              if rel_root == 'tests' or rel_root.startswith('tests' + os.sep):
+                  continue
+              for fn in sorted(files):
+                  path = os.path.join(root, fn)
+                  rel = os.path.relpath(path, 'plugin')
+                  with open(path, 'r', encoding='utf-8', errors='replace') as fh:
+                      raw = fh.read()
+
+                  if fn.endswith('.js'):
+                      cleaned = strip_js_comments(raw)
+                      for m in js_xss.finditer(cleaned):
+                          errors.append(f"[JS-XSS] {rel}: forbidden sink '{m.group(0)}'")
+
+                  if fn.endswith('.php'):
+                      cleaned = strip_php_comments(raw)
+                      if rel.startswith(('src/', 'front/', 'ajax/')):
+                          for m in dangerous_php.finditer(cleaned):
+                              errors.append(f"[DANGEROUS-PHP] {rel}: forbidden call '{m.group(0)}'")
+                      if rel.startswith(('front/', 'src/')):
+                          for label, rx in (
+                              ('INLINE-SCRIPT', inline_script),
+                              ('INLINE-STYLE-TAG', inline_style_tag),
+                              ('INLINE-STYLE-ATTR', inline_style_attr),
+                              ('INLINE-EVENT-HANDLER', inline_event_attr),
+                          ):
+                              for m in rx.finditer(cleaned):
+                                  errors.append(f"[CSP-{label}] {rel}: {m.group(0)}")
+                      if rel == 'setup.php':
+                          if 'CSRF_COMPLIANT' in cleaned and 'defined(' not in cleaned:
+                              errors.append('[GLPI12-CSRF] setup.php: Hooks::CSRF_COMPLIANT must be guarded with defined()')
+                          if re.search(r"""['"]public/(css|js)/""", cleaned):
+                              errors.append('[GLPI12-ASSET] setup.php: asset paths must be relative to public/ (use css/... or js/...)')
+                      if rel == 'hook.php':
+                          if re.search(r'\bDATETIME\b', cleaned, re.IGNORECASE):
+                              errors.append('[GLPI12-DATETIME] hook.php: use TIMESTAMP instead of deprecated DATETIME')
+
+          if errors:
+              for e in errors:
+                  print(e, file=sys.stderr)
+              sys.exit(1)
+          print('Security, strict-CSP, and GLPI 12 gate passed.')
+          PY
