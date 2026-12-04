@@ -16,6 +16,10 @@ AI assistant, enterprise document RAG, and intelligent mail notifications for **
   RAG retrieval, allowlisted & HITL-gated operational tools (`n8n` + read-only
   `Dynatrace`), and optional streaming into `glpi-realtime`.
 
+| | |
+|---|---|
+| ![@IA mention streaming shared draft with Dynatrace & SharePoint RAG context](docs/img/ai-streaming-draft.png) | ![FinOps & Adoption dashboard with per-entity hybrid model routing and tool execution counters](docs/img/finops-dashboard.png) |
+
 ## Key Features
 
 ### 1. Three Ticket Timeline Modes
