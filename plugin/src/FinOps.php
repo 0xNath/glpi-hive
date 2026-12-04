@@ -75,13 +75,17 @@ final class FinOps
                 $totalRequests += $requests;
                 $totalCost += $cost;
 
-                $rows[] = [
+                $rowEntry = [
                     'entity_id'          => (int) ($row['entity_id'] ?? 0),
                     'model'              => (string) ($row['model'] ?? 'unknown'),
                     'requests'           => $requests,
                     'tokens'             => $tokens,
                     'estimated_cost_usd' => round($cost, 4),
                 ];
+                if (isset($row['provider_tier']) && is_string($row['provider_tier'])) {
+                    $rowEntry['provider_tier'] = $row['provider_tier'];
+                }
+                $rows[] = $rowEntry;
             }
         }
 
@@ -89,7 +93,7 @@ final class FinOps
         $accepted = max(0, (int) ($decoded['drafts_accepted'] ?? 0));
         $rate = $generated > 0 ? round($accepted / $generated, 3) : 0.0;
 
-        return [
+        $result = [
             'day'                         => (int) ($decoded['day'] ?? 0),
             'entity_models'               => $rows,
             'drafts_generated'            => $generated,
@@ -101,7 +105,20 @@ final class FinOps
             'total_tokens'                => $totalTokens,
             'total_requests'              => $totalRequests,
             'total_cost_usd'              => round($totalCost, 4),
+            'monthly_spend_usd'           => isset($decoded['monthly_spend_usd'])
+                ? round(max(0.0, (float) $decoded['monthly_spend_usd']), 4)
+                : round($totalCost, 4),
+            'monthly_cap_usd'             => isset($decoded['monthly_cap_usd'])
+                ? round(max(0.0, (float) $decoded['monthly_cap_usd']), 4)
+                : 100.0,
+            'prompt_cache_hits'           => max(0, (int) ($decoded['prompt_cache_hits'] ?? 0)),
+            'prompt_cache_misses'         => max(0, (int) ($decoded['prompt_cache_misses'] ?? 0)),
+            'deflected_tickets'           => max(0, (int) ($decoded['deflected_tickets'] ?? 0)),
+            'deflection_attempts'         => max(0, (int) ($decoded['deflection_attempts'] ?? 0)),
+            'avg_latency_ms'              => max(0, (int) round((float) ($decoded['avg_latency_ms'] ?? 0))),
         ];
+
+        return $result;
     }
 
     /**

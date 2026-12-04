@@ -15,7 +15,7 @@ declare(strict_types=1);
 
 use Glpi\Plugin\Hooks;
 
-define('PLUGIN_HIVE_VERSION', '0.1.0-dev');
+define('PLUGIN_HIVE_VERSION', '0.2.0');
 define('PLUGIN_HIVE_MIN_GLPI', '11.0.0');
 define('PLUGIN_HIVE_MAX_GLPI', '12.0.99');
 
@@ -91,6 +91,21 @@ function plugin_init_hive(): void
         $PLUGIN_HOOKS[Hooks::ITEM_ADD]['hive'] = [
             'ITILFollowup' => 'plugin_hive_item_add_followup',
         ];
+
+        // Guard optional GLPI 11/12 hooks so removed constants never throw on GLPI 12+.
+        if (defined(Hooks::class . '::CSRF_COMPLIANT')) {
+            $PLUGIN_HOOKS[constant(Hooks::class . '::CSRF_COMPLIANT')]['hive'] = true;
+        }
+        if (defined(Hooks::class . '::ADD_CSS')) {
+            $PLUGIN_HOOKS[constant(Hooks::class . '::ADD_CSS')]['hive'] = [
+                'public/css/hive.css',
+            ];
+        }
+        if (defined(Hooks::class . '::ADD_JAVASCRIPT')) {
+            $PLUGIN_HOOKS[constant(Hooks::class . '::ADD_JAVASCRIPT')]['hive'] = [
+                'public/js/hive-copilot.js',
+            ];
+        }
     } catch (\Throwable $e) {
         error_log('[glpi-hive] plugin_init_hive failed open: ' . $e->getMessage());
     }

@@ -1,0 +1,84 @@
+/**
+ * Native GLPI 11/12 Tabler theme styles for glpi-hive (v0.2.0).
+ *
+ * Uses Tabler CSS custom properties (--tblr-*) for automatic light/dark mode parity.
+ * Includes CSP-safe quantized width utilities (.hive-w-0 .. .hive-w-100) so progress
+ * bars never require inline `style="width:..."`.
+ *
+ * @license GPL-3.0-or-later
+ */
+
+.hive-copilot-card {
+  background-color: var(--tblr-bg-surface, #ffffff);
+  border-color: var(--tblr-border-color, #dce1e7);
+}
+
+.hive-copilot-body {
+  min-height: 12rem;
+  max-height: 32rem;
+  overflow-y: auto;
+}
+
+.hive-copilot-output {
+  white-space: pre-wrap;
+  word-break: break-word;
+  line-height: 1.5;
+  color: var(--tblr-body-color, inherit);
+}
+
+.hive-citation-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.35rem 0.6rem;
+  background-color: var(--tblr-bg-surface-secondary, #f6f8fb);
+  border: 1px solid var(--tblr-border-color, #dce1e7);
+  color: var(--tblr-body-color, inherit);
+  font-weight: 400;
+}
+
+.hive-citation-badge:hover {
+  border-color: var(--tblr-primary, #206bc4);
+}
+
+.hive-hitl-card {
+  background-color: var(--tblr-bg-surface-secondary, #f8f9fa);
+}
+
+.hive-code-block {
+  background-color: var(--tblr-bg-surface, #ffffff);
+  border: 1px solid var(--tblr-border-color, #dce1e7);
+  border-radius: var(--tblr-border-radius, 4px);
+  padding: 0.5rem 0.75rem;
+  font-size: 0.8125rem;
+  max-height: 12rem;
+  overflow: auto;
+}
+
+.hive-kpi-value {
+  font-size: 1.5rem;
+  font-weight: 600;
+  line-height: 1.2;
+}
+
+/* CSP-safe quantized width helpers for Tabler progress bars (5% increments) */
+.hive-w-0   { width: 0%; }
+.hive-w-5   { width: 5%; }
+.hive-w-10  { width: 10%; }
+.hive-w-15  { width: 15%; }
+.hive-w-20  { width: 20%; }
+.hive-w-25  { width: 25%; }
+.hive-w-30  { width: 30%; }
+.hive-w-35  { width: 35%; }
+.hive-w-40  { width: 40%; }
+.hive-w-45  { width: 45%; }
+.hive-w-50  { width: 50%; }
+.hive-w-55  { width: 55%; }
+.hive-w-60  { width: 60%; }
+.hive-w-65  { width: 65%; }
+.hive-w-70  { width: 70%; }
+.hive-w-75  { width: 75%; }
+.hive-w-80  { width: 80%; }
+.hive-w-85  { width: 85%; }
+.hive-w-90  { width: 90%; }
+.hive-w-95  { width: 95%; }
+.hive-w-100 { width: 100%; }

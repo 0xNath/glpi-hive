@@ -18,13 +18,28 @@ AI assistant, enterprise document RAG, and intelligent mail notifications for **
 
 ## Key Features
 
-### 1. Three Ticket Timeline Modes
+### 1. Three Ticket Timeline Modes & Native Tabler Copilot (`v0.2.0`)
 1. **Shared draft mode** — streams tokens live into a shared draft via `glpi-realtime`
    (when installed); technicians review, edit, and click **Take over** before sending.
 2. **`@IA` private followup mode** — mentioning `@IA` in a ticket triggers an automatic
    private followup with root-cause analysis, summary, or troubleshooting checklist.
-3. **Copilot side panel** — interactive Q&A over the ticket and authorized company
-   documents without polluting the timeline, with one-click **Insert into reply**.
+3. **Native Tabler Copilot panel (`front/copilot.php`)** — embeddable Ticket / Change /
+   Problem Q&A panel with SSE streaming + JSON polling fallback, Abort/Retry controls,
+   five quick actions (*Summarize Thread*, *Draft Technician Reply*, *Auto-Triage*,
+   *Correlate Dynatrace Problems*, *Generate KB Draft*), ACL-verified citation badges,
+   secret-redaction indicators, and explicit HITL `ApprovalToken` confirmation cards
+   (strict CSP: zero inline scripts, styles, or event handlers).
+
+### 1b. FinOps & AI Governance Dashboard (`front/finops.php`)
+- Native GLPI Tabler dashboard tracking monthly spend vs cap, local (Ollama/vLLM) vs
+  cloud routing %, prompt cache hit rate, deflected self-service tickets, average
+  latency, per-entity quota progress bars (80% warning / 100% danger thresholds), top
+  model usage breakdown, and CSV export (`?export=csv`) with formula-injection
+  neutralization.
+
+### 1c. Versioned Prompt Catalog & Policy Guard (`src/PromptCatalog.php`)
+- Auditable EN/FR system prompt templates with strict `<ticket_context>...</ticket_context>`
+  prompt-injection boundaries, tag-escape neutralization, and mandatory secret redaction.
 
 ### 2. Intelligent Email Notifications (Fail-Open)
 - **Recipient-aware summaries**: clear, non-jargon status updates for requesters;

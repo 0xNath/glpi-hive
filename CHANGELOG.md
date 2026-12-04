@@ -4,6 +4,26 @@ All notable changes to `glpi-hive` are documented in this file.
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-04
+
+### Added
+- **Native GLPI 11/12 Tabler AI Copilot Panel (`plugin/front/copilot.php`, `plugin/src/CopilotPresenter.php`, `plugin/public/js/hive-copilot.js`, `plugin/public/css/hive.css`)**:
+  - Embeddable Ticket/Change/Problem Copilot UI styled with native Tabler `--tblr-*` tokens and icons (`ti ti-*`), strictly CSP-compliant (`script-src 'self'`, `style-src 'self'`, zero inline scripts/styles/handlers).
+  - Streaming SSE (`EventSource`) client with automatic fallback to JSON polling and clean Abort / Retry controls.
+  - Five quick actions: *Summarize Thread*, *Draft Technician Reply*, *Auto-Triage (Category/Urgency/Group)*, *Correlate Dynatrace Problems*, and *Generate KB Draft*.
+  - Verifiable ACL-filtered citation badges (KB Article, SMB Doc, SharePoint) with URL validation and confidence indicators.
+  - Human-in-the-Loop (HITL) n8n tool-call confirmation card displaying allowlisted tool name, secret-redacted parameters, risk badge, and explicit *Approve & Execute* / *Reject* actions bound to `ApprovalToken` (mutations never auto-execute).
+  - Client & server secret-redaction indicator badge powered by `glpi-documentaliste` (fail-open) + built-in fallback redactor.
+- **FinOps & AI Governance Dashboard (`plugin/src/FinOpsReporter.php`, upgraded `plugin/front/finops.php`)**:
+  - KPI cards for monthly spend vs cap, local (Ollama/vLLM) vs cloud routing %, prompt cache hit rate, deflected self-service tickets, average latency, and draft acceptance rate.
+  - Per-entity quota progress bars (`bg-primary` / `bg-warning` at 80% / `bg-danger` at 100%) using CSP-safe width utilities, top model usage breakdown table, and CSV export (`?export=csv`) with OWASP CSV formula-injection neutralization (`=`, `+`, `-`, `@`, `\t`, `\r`).
+- **Prompt Template & Policy Guard (`plugin/src/PromptCatalog.php`)**:
+  - Versioned, SHA-256 auditable EN & FR system prompts for triage, reply drafting, KB generation, storm root-cause summary, self-service deflection, and thread summarization with strict `<ticket_context>...</ticket_context>` prompt-injection boundaries and tag-escape neutralization.
+- **PHP Unit Tests**:
+  - Added `plugin/tests/copilot_presenter_test.php`, `plugin/tests/finops_reporter_test.php`, and `plugin/tests/prompt_catalog_test.php`.
+
+## [0.1.0] - 2026-12-03
+
 ### Added
 - **Rust async AI server (`server/`)** (edition 2024, `#![forbid(unsafe_code)]`, `GPL-3.0-or-later`), replacing the initial Python worker scaffold:
   - `config.rs`: `figment` TOML + `GLPI_HIVE_SECTION__KEY` environment configuration with security invariant checks (Valkey `rt-ai`, `ai:*` queues, hybrid LLM profiles, routing policy, `glpi-realtime` bridge, n8n allowlist, mandatory read-only Dynatrace, and `[connectors]` sources).

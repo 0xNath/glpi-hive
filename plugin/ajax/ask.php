@@ -14,8 +14,9 @@ declare(strict_types=1);
 
 use GlpiPlugin\Hive\Access;
 use GlpiPlugin\Hive\Config;
+use GlpiPlugin\Hive\CopilotPresenter;
 use GlpiPlugin\Hive\JobQueue;
-use GlpiPlugin\Hive\MentionHook;
+use GlpiPlugin\Hive\PromptCatalog;
 
 header('Content-Type: application/json; charset=UTF-8');
 
@@ -87,18 +88,29 @@ try {
 
     // Always compute scope from GLPI session — never trust client POST fields.
     $callerScope = Access::buildCallerScope();
-    $redactedPrompt = MentionHook::redactText($rawPrompt);
+    $redaction = CopilotPresenter::inspectAndRedact($rawPrompt);
+    $itemtype = CopilotPresenter::normalizeItemtype((string) ($_POST['itemtype'] ?? 'Ticket'));
+    $templateId = is_string($_POST['template_id'] ?? null) ? trim($_POST['template_id']) : '';
+    if ($templateId !== '' && !PromptCatalog::hasTemplate($templateId)) {
+        $templateId = '';
+    }
     $jobId = bin2hex(random_bytes(16));
     $jobType = $mode === 'draft' ? 'ticket.draft' : 'ticket.copilot';
+
+    $payload = [
+        'itemtype'   => $itemtype,
+        'ticket_id'  => $ticketId,
+        'is_private' => $isPrivate,
+        'prompt'     => $redaction['text'],
+    ];
+    if ($templateId !== '') {
+        $payload['template_id'] = $templateId;
+    }
 
     $queued = JobQueue::fromConfig()->enqueue(
         $jobType,
         $callerScope,
-        [
-            'ticket_id'  => $ticketId,
-            'is_private' => $isPrivate,
-            'prompt'     => $redactedPrompt,
-        ],
+        $payload,
         $sensitivity,
         'high',
         $jobId
@@ -114,9 +126,11 @@ try {
     }
 
     echo json_encode([
-        'ok'       => true,
-        'job_id'   => $jobId,
-        'job_type' => $jobType,
+        'ok'              => true,
+        'job_id'          => $jobId,
+        'job_type'        => $jobType,
+        'redacted'        => $redaction['redacted'],
+        'redaction_count' => $redaction['redaction_count'],
     ]);
 } catch (\Throwable $e) {
     error_log('[glpi-hive] ajax/ask.php failed open: ' . $e->getMessage());
