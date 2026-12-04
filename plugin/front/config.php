@@ -20,7 +20,7 @@ if (is_file(__DIR__ . '/../../../inc/includes.php')) {
 \Session::checkRight('config', \UPDATE);
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['update'])) {
-    if (method_exists(\Session::class, 'checkCSRF')) {
+    if ((!defined('GLPI_VERSION') || version_compare((string) GLPI_VERSION, '12.0.0', '<')) && method_exists(\Session::class, 'checkCSRF')) {
         \Session::checkCSRF($_POST);
     }
     Config::save($_POST);
